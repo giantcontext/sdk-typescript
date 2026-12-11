@@ -1,0 +1,8324 @@
+# GiantContext TypeScript SDK
+
+Official TypeScript SDK for the [Giant Context](https://giantcontext.com) API -- an autonomous marketing platform.
+
+[![npm version](https://img.shields.io/npm/v/@giantcontext/sdk-typescript.svg)](https://www.npmjs.com/package/@giantcontext/sdk-typescript)
+
+| Resource | Link |
+|---|---|
+| npm | [npmjs.com/package/@giantcontext/sdk-typescript](https://www.npmjs.com/package/@giantcontext/sdk-typescript) |
+| GitHub | [github.com/giantcontext/sdk-typescript](https://github.com/giantcontext/sdk-typescript) |
+| Python SDK | [pypi.org/project/giantcontext](https://pypi.org/project/giantcontext/) |
+| Python GitHub | [github.com/giantcontext/sdk-python](https://github.com/giantcontext/sdk-python) |
+| Developer Portal | [giantcontext.com/en/developers](https://giantcontext.com/en/developers) |
+| Platform | [giantcontext.com](https://giantcontext.com) |
+
+## Installation
+
+```bash
+npm install @giantcontext/sdk-typescript
+# or
+pnpm add @giantcontext/sdk-typescript
+# or
+yarn add @giantcontext/sdk-typescript
+```
+
+## Usage
+
+```typescript
+import { createGiantContext } from "@giantcontext/sdk-typescript";
+
+const gc = createGiantContext({
+	apiKey: process.env.GIANTCONTEXT_API_KEY!,
+});
+
+// Get your organizations
+const orgs = await gc.me.listMyOrganizations();
+const org = orgs[0];
+
+// List projects in the organization
+const { data: projects } = await gc.projects.listProjects({ id: org.id });
+
+// Find the website app in the first project
+const project = projects[0];
+const { data: apps } = await gc.projectApps.listProjectApps({
+	id: org.id,
+	projectId: project.id,
+});
+const websiteApp = apps.find((app) => app.appType === "website");
+
+// List all website pages
+const { data: pages } = await gc.website.listWebsitePages({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+console.log(`Found ${pages.length} pages`);
+for (const page of pages) {
+	console.log(`  ${page.title} - ${page.slug}`);
+}
+```
+
+## Authentication
+
+The SDK uses API keys that start with `gct_`. Get yours from the Giant Context console under **Settings > API Keys**.
+
+```typescript
+const gc = createGiantContext({
+	apiKey: "gct_a1b2c3d4e5f6...",
+});
+```
+
+**How it works:** The SDK automatically exchanges your API key for a short-lived JWT on the first request, then caches the token until 60 seconds before expiry. You never need to manage tokens yourself.
+
+**Environment variable pattern:**
+
+```bash
+# .env
+GIANTCONTEXT_API_KEY=gct_a1b2c3d4e5f6...
+```
+
+```typescript
+const gc = createGiantContext({
+	apiKey: process.env.GIANTCONTEXT_API_KEY!,
+});
+```
+
+## Core Concepts
+
+Giant Context organizes content in a hierarchy:
+
+```
+Organization (my-company)
+└── Project (marketing-site)
+    ├── Website App
+    │   ├── Pages
+    │   ├── Posts (blog)
+    │   ├── Layouts
+    │   ├── Headers
+    │   ├── Footers
+    │   ├── Sidebars
+    │   └── Dialogs
+    ├── Email App
+    │   ├── Emails (each carries a natural-language trigger description)
+    │   ├── Sends (the delivery timeline Mind plans per contact)
+    │   ├── Headers
+    │   └── Footers
+    ├── CRM App
+    │   ├── Contacts
+    │   ├── Companies
+    │   └── Activities
+    ├── Forms App
+    │   ├── Forms
+    │   └── Submissions
+    ├── Knowledge Base App
+    │   ├── Articles
+    │   └── Categories
+    └── Chat App
+        └── Conversations
+```
+
+**Key entities:**
+
+- **Organizations** -- Top-level workspace. Like a GitHub org, this is your team or company.
+- **Projects** -- Within an org. Contains all content, apps, files, and branding for a single site or product.
+- **Apps** -- Within a project. Each app type (Website, Email, CRM, Forms, Knowledge Base, Chat) is a separate app instance with its own content.
+- **Files** -- Media library shared across all apps in a project. Supports folders, search, and image variants.
+- **Branding** -- Design tokens (colors, fonts, logos) applied to apps within a project.
+- **Ideas** -- AI-generated content suggestions from Mind (the built-in AI). Review, approve, or dismiss.
+- **Drafts** -- AI-generated content with a review workflow: `pending` > `ready` > `accepted`/`rejected` > `published`.
+
+## Working with Organizations and Projects
+
+### List your organizations
+
+```typescript
+const orgs = await gc.me.listMyOrganizations();
+// [{ id: "d3f1a2b4-...", name: "My Company", slug: "my-company", ... }]
+```
+
+### Get an organization by slug
+
+```typescript
+const org = await gc.organizations.getOrganizationBySlug({
+	slug: "my-company",
+});
+// { id: "d3f1a2b4-...", name: "My Company", plan: "pro", ... }
+```
+
+### List projects
+
+```typescript
+const { data: projects, meta } = await gc.projects.listProjects({
+	id: org.id,
+});
+// data: [{ id: "...", name: "Marketing Site", slug: "marketing-site", ... }]
+// meta: { total: 3, page: 1, pageSize: 25, pageCount: 1 }
+```
+
+### Get a project by slug
+
+```typescript
+const project = await gc.projects.getProjectBySlug({
+	id: org.id,
+	projectSlug: "marketing-site",
+});
+// { id: "...", name: "Marketing Site", defaultLocale: "en", apps: [...] }
+```
+
+### Discover apps in a project
+
+Every project contains one or more apps. Use `listProjectApps` to discover them, then use the `appType` field to find the one you need:
+
+```typescript
+const { data: apps } = await gc.projectApps.listProjectApps({
+	id: org.id,
+	projectId: project.id,
+});
+
+const websiteApp = apps.find((a) => a.appType === "website");
+const emailApp = apps.find((a) => a.appType === "email");
+const crmApp = apps.find((a) => a.appType === "crm");
+const formsApp = apps.find((a) => a.appType === "forms");
+const kbApp = apps.find((a) => a.appType === "knowledgeBase");
+const chatApp = apps.find((a) => a.appType === "chat");
+```
+
+Or look up an app directly by slug:
+
+```typescript
+const app = await gc.projectApps.getProjectAppBySlug({
+	id: org.id,
+	projectId: project.id,
+	appSlug: "main-website",
+});
+```
+
+## Working with Website Content
+
+All website methods require `organizationId`, `projectId`, and `appId`. Get these from the org/project/app discovery pattern above.
+
+### List pages
+
+```typescript
+const { data: pages, meta } = await gc.website.listWebsitePages({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+for (const page of pages) {
+	console.log(`${page.title} (${page.slug})`);
+}
+```
+
+### Get a single page
+
+```typescript
+const page = await gc.website.getWebsitePage({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+	pageId: "a1b2c3d4-5678-9abc-def0-1234567890ab",
+});
+// { id: "...", title: "About Us", slug: "about-us", content: { sections: [...] }, ... }
+```
+
+### List blog posts
+
+```typescript
+const { data: posts } = await gc.website.listWebsitePosts({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+	search: "product launch", // optional: filter by keyword
+});
+```
+
+### Get a single blog post
+
+```typescript
+const post = await gc.website.getWebsitePost({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+	postId: "b2c3d4e5-6789-abcd-ef01-234567890abc",
+});
+```
+
+### Layouts, headers, footers, sidebars
+
+```typescript
+// Layouts
+const { data: layouts } = await gc.website.listWebsiteLayouts({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+// Headers
+const { data: headers } = await gc.website.listWebsiteHeaders({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+// Footers
+const { data: footers } = await gc.website.listWebsiteFooters({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+// Sidebars
+const { data: sidebars } = await gc.website.listWebsiteSidebars({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+```
+
+### Dialogs (modals/popups)
+
+```typescript
+const { data: dialogs } = await gc.website.listWebsiteDialogs({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+```
+
+### Tags and URLs
+
+```typescript
+// Get all tags used in the website
+const tags = await gc.website.listWebsiteTags({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+
+// Get all page URLs (useful for sitemaps)
+const { urls } = await gc.website.listWebsiteUrls({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+});
+```
+
+### Using `lite` mode
+
+Many list endpoints accept a `lite` parameter. When set to `"true"`, responses omit heavy fields like full content bodies, returning only metadata. Use this for listing/browsing UI:
+
+```typescript
+const { data: pages } = await gc.website.listWebsitePages({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+	lite: "true", // lighter response, no full content bodies
+});
+```
+
+## Working with Email
+
+There are no campaigns or segments. Each email carries a natural-language trigger description ("send 48h after signup if onboarding isn't finished"), and Mind decides what to send, when, per contact. The sends timeline is the record of what it planned and delivered.
+
+```typescript
+// List emails
+const { data: emails } = await gc.email.listEmails({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+});
+
+// Get a specific email
+const email = await gc.email.getEmail({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+	emailId: "c3d4e5f6-7890-abcd-ef01-34567890abcd",
+});
+
+// List sends (past + planned deliveries across the app)
+const { data: sends } = await gc.email.listEmailSends({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+});
+
+// A contact's full email timeline (what Mind sent and has planned)
+const timeline = await gc.email.getContactEmailTimeline({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+	contactId: "d4e5f6a7-8901-bcde-f012-4567890abcde",
+});
+
+// Email headers and footers
+const { data: emailHeaders } = await gc.email.listEmailHeaders({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+});
+
+const { data: emailFooters } = await gc.email.listEmailFooters({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: emailApp.id,
+});
+```
+
+## Working with CRM
+
+```typescript
+// List contacts (with pagination and search)
+const { data: contacts, meta } = await gc.crm.listCrmContacts({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+	page: "1",
+	pageSize: "50",
+	search: "jane",
+});
+
+// Get a single contact
+const contact = await gc.crm.getCrmContact({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+	contactId: "d4e5f6a7-8901-bcde-f012-4567890abcde",
+});
+
+// List companies
+const { data: companies } = await gc.crm.listCrmCompanies({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+});
+
+// Get contacts for a specific company
+const companyContacts = await gc.crm.listCrmCompanyContacts({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+	companyId: companies[0].id,
+});
+
+// List activities (calls, emails, meetings, tasks, notes)
+const { data: activities } = await gc.crm.listCrmActivities({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+});
+
+// Get activities for a specific contact
+const contactActivities = await gc.crm.listCrmContactActivities({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: crmApp.id,
+	contactId: contact.id,
+});
+```
+
+## Working with Forms
+
+```typescript
+// List forms
+const { data: forms } = await gc.forms.listForms({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: formsApp.id,
+});
+
+// Get a specific form
+const form = await gc.forms.getForm({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: formsApp.id,
+	formId: forms[0].id,
+});
+
+// List submissions for a form
+const { data: submissions } = await gc.forms.listFormSubmissions({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: formsApp.id,
+	formId: forms[0].id,
+	page: "1",
+	pageSize: "25",
+});
+
+// Get a single submission
+const submission = await gc.forms.getFormSubmission({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: formsApp.id,
+	formId: forms[0].id,
+	submissionId: submissions[0].id,
+});
+```
+
+## Working with Knowledge Base
+
+```typescript
+// List categories
+const categories = await gc.other.listKbCategories({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: kbApp.id,
+});
+
+// List articles (optionally filter by category or status)
+const { data: articles } = await gc.other.listKbArticles({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: kbApp.id,
+	categoryId: categories[0]?.id,
+	status: "published",
+});
+
+// Get a single article
+const article = await gc.other.getKbArticle({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: kbApp.id,
+	articleId: articles[0].id,
+});
+```
+
+## Working with Chat
+
+```typescript
+// List conversations
+const { data: conversations } = await gc.chat.listChatConversations({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: chatApp.id,
+});
+
+// Get a conversation with paginated messages
+const conversation = await gc.chat.getChatConversation({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: chatApp.id,
+	conversationId: conversations[0].id,
+	limit: "50",
+});
+```
+
+## Working with Files
+
+Files are shared across all apps in a project. The files API lives on `gc.projectFiles`.
+
+### List files
+
+```typescript
+const { data: files, meta } = await gc.projectFiles.listFiles({
+	id: org.id,
+	projectId: project.id,
+	page: "1",
+	pageSize: "50",
+});
+
+for (const file of files) {
+	console.log(`${file.filename} (${file.mimeType}, ${file.sizeBytes} bytes)`);
+	console.log(`  URL: ${file.url}`);
+}
+```
+
+### Get a single file
+
+```typescript
+const file = await gc.projectFiles.getFile({
+	id: org.id,
+	projectId: project.id,
+	fileId: "e5f6a7b8-9012-cdef-0123-567890abcdef",
+});
+// { id: "...", filename: "hero.jpg", url: "https://...", width: 1920, height: 1080, variants: { thumbnail: {...}, small: {...}, medium: {...}, large: {...} } }
+```
+
+### Search files by content
+
+```typescript
+const results = await gc.projectFiles.searchProjectFiles({
+	id: org.id,
+	projectId: project.id,
+	query: "product roadmap",
+	limit: "10",
+});
+// [{ fileId: "...", filename: "roadmap.pdf", similarity: 0.87, matchingContent: "..." }]
+```
+
+### Save a file from text content
+
+```typescript
+const file = await gc.projectFiles.saveFile({
+	id: org.id,
+	projectId: project.id,
+	data: {
+		content: "# Meeting Notes\n\nDiscussed Q3 goals...",
+		filename: "meeting-notes-2025-01.md",
+		mimeType: "text/markdown",
+		title: "Q3 Planning Meeting Notes",
+	},
+});
+```
+
+### Folders
+
+```typescript
+// List all folders
+const folders = await gc.projectFiles.listFileFolders({
+	id: org.id,
+	projectId: project.id,
+});
+
+// Get files in a specific folder
+const { data: folderFiles } = await gc.projectFiles.listFiles({
+	id: org.id,
+	projectId: project.id,
+	folderId: folders[0].id,
+});
+
+// Get a folder by ID
+const folder = await gc.projectFiles.getFileFolder({
+	id: org.id,
+	projectId: project.id,
+	folderId: folders[0].id,
+});
+```
+
+### Find where a file is used
+
+```typescript
+const references = await gc.projectFiles.listFileReferences({
+	id: org.id,
+	projectId: project.id,
+	fileId: file.id,
+});
+// [{ type: "page", id: "...", name: "About Us", projectId: "..." }]
+```
+
+## Working with Drafts
+
+Drafts are AI-generated content that go through a review workflow. When you request content generation, it runs asynchronously. Poll the draft status until it completes.
+
+### List drafts
+
+```typescript
+const { data: drafts } = await gc.drafts.listDrafts({
+	id: org.id,
+	projectId: project.id,
+});
+
+for (const draft of drafts) {
+	console.log(`${draft.title} [${draft.status}] - ${draft.contentType}`);
+}
+```
+
+### Request an edit draft
+
+```typescript
+const result = await gc.drafts.editDraft({
+	data: {
+		organizationId: org.id,
+		projectId: project.id,
+		contentType: "page",
+		resourceId: "a1b2c3d4-5678-9abc-def0-1234567890ab",
+		prompt: "Rewrite the hero section to focus on enterprise customers",
+	},
+});
+// { draftId: "f6a7b8c9-...", status: "pending" }
+```
+
+### Poll for draft completion
+
+```typescript
+async function waitForDraft(orgId: string, projectId: string, draftId: string) {
+	while (true) {
+		const draft = await gc.drafts.getDraft({
+			id: orgId,
+			projectId,
+			draftId,
+		});
+
+		if (draft.status === "ready") {
+			console.log("Draft is ready for review");
+			return draft;
+		}
+		if (draft.status === "failed") {
+			throw new Error(`Draft failed: ${draft.errorMessage}`);
+		}
+
+		// Still processing, wait and retry
+		await new Promise((resolve) => setTimeout(resolve, 3000));
+	}
+}
+
+const draft = await waitForDraft(org.id, project.id, result.draftId);
+console.log(`Quality score: ${draft.qualityScore}`);
+console.log(`Items: ${draft.itemCount}`);
+```
+
+## Working with Ideas
+
+Ideas are AI-generated content suggestions from Mind. They surface opportunities based on your existing content and knowledge base.
+
+### List ideas
+
+```typescript
+const { data: ideas } = await gc.ideas.listIdeas({
+	id: org.id,
+	projectId: project.id,
+});
+
+for (const idea of ideas) {
+	console.log(`[${idea.priority}] ${idea.title}`);
+	console.log(`  ${idea.description}`);
+	console.log(`  Status: ${idea.status}`);
+}
+```
+
+### Approve an idea
+
+Approving an idea triggers draft generation. You can optionally override the content type or provide a custom prompt:
+
+```typescript
+const approved = await gc.ideas.approveIdea({
+	id: org.id,
+	projectId: project.id,
+	ideaId: ideas[0].id,
+	data: {
+		contentType: "post",
+		prompt: "Focus on a beginner audience",
+	},
+});
+// approved.status === "approved"
+// approved.draftId will be set once generation starts
+```
+
+### Dismiss an idea
+
+```typescript
+const dismissed = await gc.ideas.dismissIdea({
+	id: org.id,
+	projectId: project.id,
+	ideaId: ideas[1].id,
+	data: {
+		reason: "Already covered in the FAQ page",
+	},
+});
+```
+
+## Working with Branding
+
+```typescript
+// List brandings for a project
+const { data: brandings } = await gc.projectBranding.listProjectBrandings({
+	id: org.id,
+	projectId: project.id,
+});
+
+// Get a specific branding (colors, fonts, logos)
+const branding = await gc.projectBranding.getProjectBranding({
+	id: org.id,
+	projectId: project.id,
+	brandingId: brandings[0].id,
+});
+```
+
+## Pagination
+
+List endpoints return paginated responses with a `meta` object:
+
+```typescript
+const { data, meta } = await gc.website.listWebsitePages({
+	organizationId: org.id,
+	projectId: project.id,
+	appId: websiteApp.id,
+	page: "1",
+	pageSize: "25",
+});
+
+console.log(`Page ${meta.page} of ${meta.pageCount}`);
+console.log(`${meta.total} total items`);
+```
+
+### Iterating through all pages
+
+```typescript
+async function getAllPages(orgId: string, projectId: string, appId: string) {
+	const allPages = [];
+	let page = 1;
+
+	while (true) {
+		const { data, meta } = await gc.website.listWebsitePages({
+			organizationId: orgId,
+			projectId: projectId,
+			appId: appId,
+			page: String(page),
+			pageSize: "100",
+		});
+
+		allPages.push(...data);
+
+		if (page >= meta.pageCount) break;
+		page++;
+	}
+
+	return allPages;
+}
+```
+
+## Error Handling
+
+The SDK throws Axios errors. Inspect `error.response` for API error details:
+
+```typescript
+import { AxiosError } from "axios";
+
+try {
+	const project = await gc.projects.getProject({
+		id: org.id,
+		projectId: "nonexistent-id",
+	});
+} catch (error) {
+	if (error instanceof AxiosError && error.response) {
+		console.error("Status:", error.response.status); // 404
+		console.error("Message:", error.response.data.message); // "Project not found"
+		console.error("Code:", error.response.data.code); // "NOT_FOUND"
+	} else {
+		// Network error, timeout, etc.
+		console.error("Request failed:", error.message);
+	}
+}
+```
+
+### Error codes
+
+| Status | Code             | Description                                |
+| ------ | ---------------- | ------------------------------------------ |
+| 400    | `BAD_REQUEST`    | Invalid parameters or request body         |
+| 401    | `UNAUTHORIZED`   | Invalid or expired API key                 |
+| 403    | `FORBIDDEN`      | Insufficient permissions for this resource |
+| 404    | `NOT_FOUND`      | Resource does not exist                    |
+| 429    | `RATE_LIMITED`   | Too many requests. Back off and retry.     |
+| 500    | `INTERNAL_ERROR` | Server error. Retry with backoff.          |
+
+## Request IDs and Tracing
+
+Every API response includes an `x-request-id` header for debugging. When reporting issues, include this ID:
+
+```typescript
+import axios, { AxiosError } from "axios";
+
+try {
+	await gc.projects.getProject({ id: org.id, projectId: "some-id" });
+} catch (error) {
+	if (error instanceof AxiosError && error.response) {
+		const requestId = error.response.headers["x-request-id"];
+		console.error(
+			`Request failed (${requestId}):`,
+			error.response.data.message,
+		);
+		// Include requestId when contacting support
+	}
+}
+```
+
+## Configuration
+
+```typescript
+const gc = createGiantContext({
+	// Required: Your API key (get one from Settings > API Keys in the console)
+	apiKey: process.env.GIANTCONTEXT_API_KEY!,
+
+	// Optional: Custom API base URL (default: https://api.giantcontext.com)
+	baseUrl: "https://api.giantcontext.com",
+
+	// Optional: Request timeout in milliseconds (default: 30000)
+	timeout: 30000,
+});
+```
+
+You can also instantiate the class directly:
+
+```typescript
+import { GiantContext } from "@giantcontext/sdk-typescript";
+
+const gc = new GiantContext({
+	apiKey: process.env.GIANTCONTEXT_API_KEY!,
+});
+```
+
+## API Reference
+
+<!-- API_REFERENCE_START -->
+273 methods across 37 resources.
+
+- [API Keys](#api-keys) (2)
+- [Analytics](#analytics) (2)
+- [App Members](#app-members) (2)
+- [Bug Reports](#bug-reports) (2)
+- [Builder](#builder) (17)
+- [CRM](#crm) (8)
+- [Chat](#chat) (8)
+- [Collections](#collections) (5)
+- [Content Versions](#content-versions) (3)
+- [Developers](#developers) (12)
+- [Drafts](#drafts) (8)
+- [Email](#email) (18)
+- [Feature Requests](#feature-requests) (3)
+- [Forms](#forms) (7)
+- [Health](#health) (1)
+- [Ideas](#ideas) (7)
+- [Invitations](#invitations) (3)
+- [KB](#kb) (11)
+- [Me](#me) (6)
+- [Organization Members](#organization-members) (5)
+- [Organizations](#organizations) (4)
+- [People](#people) (22)
+- [Plans](#plans) (6)
+- [Project Apps](#project-apps) (6)
+- [Project Branding](#project-branding) (2)
+- [Project Domains](#project-domains) (2)
+- [Project Files](#project-files) (15)
+- [Project Legal Documents](#project-legal-documents) (5)
+- [Project Members](#project-members) (2)
+- [Project Redirects](#project-redirects) (2)
+- [Project Trash](#project-trash) (6)
+- [Project Vars](#project-vars) (5)
+- [Project Well-Known Files](#project-well-known-files) (2)
+- [Project Workflows](#project-workflows) (4)
+- [Projects](#projects) (6)
+- [Socials](#socials) (3)
+- [Website](#website) (51)
+
+### API Keys
+
+`gc.apiKeys` — List your own API keys across organizations; never returns the secret value, List all API keys in an organization; metadata only, no secret values, and more.
+
+#### `listMyApiKeys`
+
+List your own API keys across organizations; never returns the secret value
+Returns all active API keys belonging to the current user. Each key includes its ID, name, creation date, expiration date, and associated organization. The secret key value is not returned for security.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `organizationId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.apiKeys.listMyApiKeys({
+  page: 1,
+});
+```
+
+---
+
+#### `listOrganizationApiKeys`
+
+List all API keys in an organization; metadata only, no secret values
+Returns all active API keys for an organization. Each key object includes its ID, name, creation date, expiration date, and the user it is associated with. The secret key value is never returned in list responses. Requires admin or owner role within the organization.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `userId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.apiKeys.listOrganizationApiKeys({
+  organizationId: "uuid-organizationId",
+  page: 1,
+});
+```
+
+
+---
+
+### Analytics
+
+`gc.analytics` — Run a project analytics report, Run an organization analytics report, and more.
+
+#### `getProjectAnalyticsReport`
+
+Run a project analytics report
+Returns one analytics report for this project, chosen by dimension: the public website's traffic, pages, countries, devices and cities, or the project's platform activity, events, token cost, operations and health. A report too large to send is refused with the ways to shrink it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `dimension` | `string` | Yes |
+| `appId` | `string` | No |
+| `startDate` | `string` | No |
+| `endDate` | `string` | No |
+| `interval` | `string` | No |
+| `field` | `string` | No |
+| `limit` | `string` | No |
+| `action` | `string` | No |
+| `appSlug` | `string` | No |
+| `appType` | `string` | No |
+| `browser` | `string` | No |
+| `category` | `string` | No |
+| `channel` | `string` | No |
+| `city` | `string` | No |
+| `contentType` | `string` | No |
+| `countryCode` | `string` | No |
+| `deviceType` | `string` | No |
+| `endpoint` | `string` | No |
+| `entityType` | `string` | No |
+| `hostname` | `string` | No |
+| `httpMethod` | `string` | No |
+| `kind` | `string` | No |
+| `locale` | `string` | No |
+| `mimeType` | `string` | No |
+| `model` | `string` | No |
+| `os` | `string` | No |
+| `outcome` | `string` | No |
+| `part` | `string` | No |
+| `platform` | `string` | No |
+| `project` | `string` | No |
+| `projectSlug` | `string` | No |
+| `rating` | `string` | No |
+| `region` | `string` | No |
+| `resource` | `string` | No |
+| `resourceType` | `string` | No |
+| `role` | `string` | No |
+| `source` | `string` | No |
+| `sourceType` | `string` | No |
+| `status` | `string` | No |
+| `statusCode` | `string` | No |
+| `tag` | `string` | No |
+| `template` | `string` | No |
+| `type` | `string` | No |
+| `writer` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.analytics.getProjectAnalyticsReport({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+  dimension: "value",
+});
+```
+
+---
+
+#### `getOrganizationAnalyticsReport`
+
+Run an organization analytics report
+Returns an analytics report across this organization, chosen by dimension: website traffic, pages, countries, devices and cities, or platform activity, events, token cost, operations and health. field=projectSlug splits totals by project. An oversized report is refused with ways to shrink it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `dimension` | `string` | Yes |
+| `appId` | `string` | No |
+| `startDate` | `string` | No |
+| `endDate` | `string` | No |
+| `interval` | `string` | No |
+| `field` | `string` | No |
+| `limit` | `string` | No |
+| `action` | `string` | No |
+| `appSlug` | `string` | No |
+| `appType` | `string` | No |
+| `browser` | `string` | No |
+| `category` | `string` | No |
+| `channel` | `string` | No |
+| `city` | `string` | No |
+| `contentType` | `string` | No |
+| `countryCode` | `string` | No |
+| `deviceType` | `string` | No |
+| `endpoint` | `string` | No |
+| `entityType` | `string` | No |
+| `hostname` | `string` | No |
+| `httpMethod` | `string` | No |
+| `kind` | `string` | No |
+| `locale` | `string` | No |
+| `mimeType` | `string` | No |
+| `model` | `string` | No |
+| `os` | `string` | No |
+| `outcome` | `string` | No |
+| `part` | `string` | No |
+| `platform` | `string` | No |
+| `project` | `string` | No |
+| `projectSlug` | `string` | No |
+| `rating` | `string` | No |
+| `region` | `string` | No |
+| `resource` | `string` | No |
+| `resourceType` | `string` | No |
+| `role` | `string` | No |
+| `source` | `string` | No |
+| `sourceType` | `string` | No |
+| `status` | `string` | No |
+| `statusCode` | `string` | No |
+| `tag` | `string` | No |
+| `template` | `string` | No |
+| `type` | `string` | No |
+| `writer` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.analytics.getOrganizationAnalyticsReport({
+  organizationId: "uuid-organizationId",
+  page: 1,
+  dimension: "value",
+});
+```
+
+
+---
+
+### App Members
+
+`gc.appMembers` — Get an app member by ID, List an app's members, and more.
+
+#### `getAppMember`
+
+Get an app member by ID
+Retrieves the full details of a specific app member by their membership ID. Returns the member's user profile information (name, email, avatar) along with their assigned role within the app and membership timestamps.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.appMembers.getAppMember({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  memberId: "uuid-memberId",
+});
+```
+
+---
+
+#### `listAppMembers`
+
+List an app's members
+Lists the users given a role on this app directly, with their name, email, avatar and app role. Organization and project members without an app role are not included.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `role` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.appMembers.listAppMembers({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+
+---
+
+### Bug Reports
+
+`gc.bugReports` — List bug reports you filed, with severity, status and GitHub issue link, List comments for a bug report, and more.
+
+#### `listMyBugReports`
+
+List bug reports you filed, with severity, status and GitHub issue link
+Returns a paginated list of bug reports submitted by the current user, filterable by status, severity and source and searchable by title or description. Each report includes its title, description, steps to reproduce, expected/actual behavior, severity, status (open/resolved/cancelled), browser info, page URL, report count, and linked GitHub issue details if any.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `severity` | `string` | No |
+| `source` | `string` | No |
+| `reportCount` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.bugReports.listMyBugReports({
+  page: 1,
+});
+```
+
+---
+
+#### `listBugReportComments`
+
+List comments for a bug report
+Returns all team comments and responses for a specific bug report owned by the current user. Each comment includes its ID, the comment text, the author name, and a creation timestamp. Comments are returned in chronological order.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `bugReportId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `author` | `string` | No |
+| `source` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.bugReports.listBugReportComments({
+  bugReportId: "uuid-bugReportId",
+  page: 1,
+});
+```
+
+
+---
+
+### Builder
+
+`gc.builder` — Delete an element from a document, Add an element to a document, Change an element's attributes or words, and more.
+
+#### `deleteElement`
+
+Delete an element from a document
+Deletes one element by its id, with everything inside it and the words only it printed; a section's root deletes the section. Nothing inside a guided section is deleted. A save whose markup names a key with no words in a language the project serves is refused, and so is one that would put live an undefined variable, a field its data does not have or a private file; each refusal is a 400 naming what it found. A header, footer, layout, sidebar, dialog or form is live on save; others once published.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.deleteElement({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `insertElement`
+
+Add an element to a document
+Adds one element or library section: last inside an element, beside one, or at the end. Its keys get fresh names. A section goes beside another, never inside one; nothing goes inside a guided section. A save whose markup names a key with no words in a language the project serves is refused, and so is one that would put live an undefined variable, a field its data does not have or a private file; each refusal is a 400 naming what it found. A header, footer, layout, sidebar, dialog or form is live on save; others once published.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.insertElement({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `updateElement`
+
+Change an element's attributes or words
+Sets one element's attributes (null removes one) and the words of the keys in it. Platform and section-bound attributes and section settings are refused by name; a guided part takes only what it declares. A save whose markup names a key with no words in a language the project serves is refused, and so is one that would put live an undefined variable, a field its data does not have or a private file; each refusal is a 400 naming what it found. A header, footer, layout, sidebar, dialog or form is live on save; others once published.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.updateElement({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `moveElement`
+
+Move an element within its document
+Moves one element, with its contents, words and id, last inside another element or right before or after one in the same document. Nothing moves into, out of or within a guided section. A save whose markup names a key with no words in a language the project serves is refused, and so is one that would put live an undefined variable, a field its data does not have or a private file; each refusal is a 400 naming what it found. A header, footer, layout, sidebar, dialog or form is live on save; others once published.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.moveElement({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `setContentVisibility`
+
+Set content visibility
+Changes only who may read a document and whether it is advertised. The two flags are independent; only those sent change. A gated document shows anonymous readers the Sign In Page and leaves listings. Only website pages and posts can be gated; gating anything else is refused.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.setContentVisibility({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `unpublishContent`
+
+Unpublish content
+Takes a published document off the public site and returns it to draft, keeping its body, slug, metadata and first-published date. A pending scheduled publish is cancelled, and search engines are told the URL is gone. alreadyInState is true when it was already a draft.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.unpublishContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getContentRegister`
+
+List document kinds and their fields
+Lists every kind of document: its contentType, its app type, which of list, create, meta, html and delete it offers, and the fields a create and a field update take, each with its type and whether it is required.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.getContentRegister({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+---
+
+#### `getContentOutline`
+
+Get a document's outline
+Returns a document's top-level elements in order, each with its element id, section type, first words and size. With an elementId, it also returns that element in full as `element`, its ids and words in every language, so a long document is read a part at a time. An unknown element id answers 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `contentType` | `string` | Yes |
+| `contentId` | `string` | Yes |
+| `elementId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.getContentOutline({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  contentType: "value",
+  contentId: "uuid-contentId",
+});
+```
+
+---
+
+#### `publishContent`
+
+Publish content
+Sets a document's status to published and changes nothing else. Headers, footers, layouts and forms are always live and are refused. Publishing re-indexes it, signals search engines and purges the public cache; alreadyInState means it was live already. Publishing is refused when the content names a key with no words in a language the project serves, an undefined variable, a field its data does not have or a private file, and the refusal names each one.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.publishContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `searchContent`
+
+Find a string or a block type inside content
+Search the content of pages, posts, KB articles and developer docs in a project — by exact case-insensitive string (query), by block type (blockTypes), or both. A text query also searches each section's heading and subheading, not just block copy. Filter by content type and by draft/published status. Every match reports its full location — contentId (canonical type), sectionId, columnId and blockId — plus matchIn (block, heading or subheading). blockTypes is validated against the content type's palette, so an unknown type errors rather than returning an empty result. The field path, locale and snippet are populated for a text query and null for a pure block-type match, and the locale a match reports is the one that holds it — patching a different locale overwrites another language.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `query` | `string` | No |
+| `blockTypes` | `string` | No |
+| `contentTypes` | `string` | No |
+| `status` | `string` | No |
+| `limit` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.searchContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+---
+
+#### `listContents`
+
+List an app's documents of one kind
+Returns an app's pages, posts, headers, footers, layouts, sidebars, dialogs, articles, docs, emails, email headers or footers, or forms, a page at a time, drafts included. A landing has one, answered as a list of one. Each row's id is the contentId the other content tools take.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `contentType` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.listContents({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+  contentType: "value",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getContentText`
+
+Read a document's words as Markdown
+Returns what a document says as Markdown in reading order, compiled as its page publishes, in the site's default language. Header, footer, sidebar, buttons, form controls, scripts, decorative images and hidden content are left out. A document no site serves answers 409.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `contentType` | `string` | Yes |
+| `contentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.getContentText({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  contentType: "value",
+  contentId: "uuid-contentId",
+});
+```
+
+---
+
+#### `getContent`
+
+Get a document to edit
+Returns any document: `html` with a data-gc-id on every element and each word in place in the default language, its key in data-gc-key; `locales` with other languages and `{{ 'key' | t }}` words; its fields; its shell, forms and dialogs as references; the collections it reads; and the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `contentType` | `string` | Yes |
+| `contentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.builder.getContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  contentType: "value",
+  contentId: "uuid-contentId",
+});
+```
+
+---
+
+#### `createContent`
+
+Create a document of any kind
+Creates a page, post, header, footer, layout, sidebar, dialog, article, doc, email, email header or footer, or form in an app, with the fields its kind takes. Answers the new document, whose id is the contentId the other content tools take.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.builder.createContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `updateContent`
+
+Replace a document's whole markup
+Replaces one document's markup and, when sent, the words behind its keys, by locale; words not sent are kept. Saved through the document's own save, so it is checked, versioned and, when the document is live, republished.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.builder.updateContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `deleteContent`
+
+Delete a document
+Moves one document to the project's trash, where it can be restored. It stops being served at once.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `contentType` | `string` | Yes |
+| `contentId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.builder.deleteContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  contentType: "value",
+  contentId: "uuid-contentId",
+});
+```
+
+---
+
+#### `updateContentMeta`
+
+Change a document's fields
+Writes the fields sent to one document, such as its name, slug, title, SEO, layout, header or footer, as its kind takes them. Fields not sent keep their values.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.builder.updateContentMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### CRM
+
+`gc.crm` — Get a CRM activity, List a CRM app's activities, Log a CRM activity, and more.
+
+#### `getCrmActivity`
+
+Get a CRM activity
+Returns one CRM activity: a sentence describing something that happened, the app that wrote it, optional JSON data, and the contact or company it is linked to.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `activityId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.getCrmActivity({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  activityId: "uuid-activityId",
+});
+```
+
+---
+
+#### `listCrmActivities`
+
+List a CRM app's activities
+Lists a CRM app's activity timeline, newest first. Each activity is a sentence describing something that happened for a contact or company, tagged with the app that wrote it, with optional JSON data. Search matches the sentence.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `contactId` | `string` | No |
+| `companyId` | `string` | No |
+| `writtenBy` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.listCrmActivities({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `logCrmActivity`
+
+Log a CRM activity
+Appends a past-tense sentence ('Viewed pricing page') to a contact's or company's timeline, tagged with the app that wrote it and optional JSON data. Activities are append-only.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.crm.logCrmActivity({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listCrmCompanyActivities`
+
+List a company's CRM activities
+Lists the activities logged against a company, newest first, whatever app logged them. Each is a sentence describing what happened, tagged with the app that wrote it, with optional JSON data.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `companyId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `writtenBy` | `string` | No |
+| `contactId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.listCrmCompanyActivities({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  companyId: "uuid-companyId",
+  page: 1,
+});
+```
+
+---
+
+#### `listCrmCompanyContacts`
+
+List a company's CRM contacts
+Lists the CRM contacts linked to a company, by last name then first name, each with name, email, phone, title, department, status, source, tags and company.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `companyId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `source` | `string` | No |
+| `title` | `string` | No |
+| `department` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.listCrmCompanyContacts({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  companyId: "uuid-companyId",
+  page: 1,
+});
+```
+
+---
+
+#### `listCrmCompanyTimeline`
+
+List the activity of a company's people
+Merges the activity of everyone at a company into one list, newest first. It reads people across the project, so it is refused without permission to read people as well as access to the company.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `companyId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.listCrmCompanyTimeline({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  companyId: "uuid-companyId",
+  page: 1,
+});
+```
+
+---
+
+#### `getCrmCompany`
+
+Get a CRM company
+Returns one CRM company: name, website, industry, size, annual revenue, contact details, address, tags, custom properties and a count of its contacts.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `companyId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.getCrmCompany({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  companyId: "uuid-companyId",
+});
+```
+
+---
+
+#### `listCrmCompanies`
+
+List CRM companies
+Lists a CRM app's companies, alphabetical by name, each with a count of its contacts. Search matches name or industry.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `industry` | `string` | No |
+| `size` | `string` | No |
+| `email` | `string` | No |
+| `website` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.crm.listCrmCompanies({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+
+---
+
+### Chat
+
+`gc.chat` — Get a chat conversation, Reply into a chat conversation as a human operator, Take over a chat conversation from the AI, and more.
+
+#### `getChatConversation`
+
+Get a chat conversation
+Retrieve a chat conversation with cursor-based paginated messages. Without a cursor, returns the most recent messages (up to limit). direction=older with cursor/cursorId walks back through history.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `conversationId` | `string` | Yes |
+| `cursor` | `string` | No |
+| `cursorId` | `string` | No |
+| `direction` | `string` | No |
+| `limit` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.chat.getChatConversation({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  conversationId: "uuid-conversationId",
+});
+```
+
+---
+
+#### `replyToChatConversation`
+
+Reply into a chat conversation as a human operator
+Send a human operator's reply into a conversation. Persists an 'operator' role message and claims the conversation for the operator if it was not already held. The visitor's widget receives it on its next poll.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `conversationId` | `string` | Yes |
+| `data` | `{
+    content: string;
+  }` | Yes |
+
+```typescript
+const result = await gc.chat.replyToChatConversation({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  conversationId: "uuid-conversationId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `takeOverChatConversation`
+
+Take over a chat conversation from the AI
+A human operator takes control of a live conversation. While held, the AI answer path stands down and the operator's replies drive the conversation. Returns the resulting hold state.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `conversationId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    heldByUserId: string | null;
+    heldAt: string | null;
+  }>`
+
+```typescript
+const result = await gc.chat.takeOverChatConversation({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  conversationId: "uuid-conversationId",
+});
+```
+
+---
+
+#### `releaseChatConversation`
+
+Release a chat conversation back to the AI
+Release a conversation a human was holding. The AI answer path resumes for the conversation's next visitor message.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `conversationId` | `string` | Yes |
+
+```typescript
+const result = await gc.chat.releaseChatConversation({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  conversationId: "uuid-conversationId",
+});
+```
+
+---
+
+#### `getChatConversationTimeline`
+
+Get a chat visitor's activity trail
+Returns what the visitor in this conversation has done across the project, newest first: pages read, forms submitted, other conversations. An identified visitor's whole history is included; otherwise it is that browser's own activity.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `conversationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `limit` | `number` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.chat.getChatConversationTimeline({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  conversationId: "uuid-conversationId",
+  page: 1,
+});
+```
+
+---
+
+#### `listChatConversations`
+
+List chat conversations
+Lists a chat app's conversations, most recently updated first, with each one's title, visitor, message, feedback and escalation counts, who holds it, and whether its visitor is typing. Search matches the title or visitor ID.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `visitorId` | `string` | No |
+| `userId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.chat.listChatConversations({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `getChatDocument`
+
+Get the chat a chat app shows on a site
+Returns the chat app's one chat document in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name and timestamps. The markup is the library's chat sections, one of each part — bubble, panel, visitor, ai, operator, thinking, typing, joined, released, newsletter, error, ask and input — each naming its part in `data-gc-chat-part`. While the chat app's setting `showOnWebsite` is on, every page of the project's website carries this chat. The first read of an app that has none makes it from the default.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.chat.getChatDocument({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `listChatEscalations`
+
+List chat escalations
+Lists a chat app's escalations, newest first, with each one's status, visitor contact details, summary, originating URL and linked conversation. A status of collecting_contact or collecting_summary is an open handoff; answered means an operator replied before the visitor finished it. Search matches visitor email or summary.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `visitorEmail` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.chat.listChatEscalations({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+
+---
+
+### Collections
+
+`gc.collections` — Read one item of a collection, List a collection's readers, List a collection's items, and more.
+
+#### `getCollectionItem`
+
+Read one item of a collection
+Returns one item by its id, as its owner keeps it, drafts included, or else as a page listing it receives it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `collectionKey` | `string` | Yes |
+| `itemId` | `string` | Yes |
+| `appId` | `string` | No |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.collections.getCollectionItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  collectionKey: "value",
+  itemId: "uuid-itemId",
+});
+```
+
+---
+
+#### `listCollectionReaders`
+
+List a collection's readers
+Returns the published documents across the project that read a collection or include a header, footer, layout, sidebar, form or dialog, from the read index their publish wrote, with the rows each names. With `handle`, only the documents naming that row. A change to what they read rebuilds them.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `collectionKey` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `handle` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.collections.listCollectionReaders({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  collectionKey: "value",
+  page: 1,
+});
+```
+
+---
+
+#### `listCollectionItems`
+
+List a collection's items
+Returns one collection's items, resolved through the register as a page that loops over it receives them at publish, a page at a time. An app's collection is that app's items; the project's are the same from anywhere. With lite, each item leaves out long text and nested lists.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `collectionKey` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `appId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.collections.listCollectionItems({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  collectionKey: "value",
+  page: 1,
+});
+```
+
+---
+
+#### `createCollectionItem`
+
+Add an item to a collection
+Adds a collection item: a website page, post or team member, a knowledge base article or category, a project variable, a legal document version, or an item of an authored collection. A page, post or article gets its fields, not its markup. Fields are checked against what the collection takes.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `collectionKey` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.collections.createCollectionItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  collectionKey: "value",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getCollectionRegister`
+
+Read the collection register
+Returns the project's collection register: each collection's name, owner, item schema, readers, availability and what may be written to it, and the fields of `site` and `page`. Publishing is refused when the content names a key with no words in a language the project serves, an undefined variable, a field its data does not have or a private file, and the refusal names each one. Describes data; returns no items.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.collections.getCollectionRegister({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+
+---
+
+### Content Versions
+
+`gc.contentVersions` — Restore a content version, Get a content version, List a document's version history, and more.
+
+#### `restoreContentVersion`
+
+Restore a content version
+Saves a prior version's markup and words back to its document as an edit is saved, so it goes live as an edit does. A new 'revert' version is added and later history is kept. A version from before the document had markup is refused with a 409. A save whose markup names a key with no words in a language the project serves is refused, and so is one that would put live an undefined variable, a field its data does not have or a private file; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `versionId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.contentVersions.restoreContentVersion({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  versionId: "uuid-versionId",
+});
+```
+
+---
+
+#### `getContentVersion`
+
+Get a content version
+Returns a single content version with its snapshot: the document as that version left it, its markup and the copy behind its keys. A version recorded before versions held the document has no markup.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `versionId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.contentVersions.getContentVersion({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  versionId: "uuid-versionId",
+});
+```
+
+---
+
+#### `listContentVersions`
+
+List a document's version history
+Returns one document's version history, newest first, without snapshots. Each agent edit and each restore records its own version; a person's saves from one place within ten minutes fold into one.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `source` | `string` | No |
+| `createdBy` | `string` | No |
+| `version` | `string` | No |
+| `createdAt` | `string` | No |
+| `contentType` | `string` | Yes |
+| `contentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.contentVersions.listContentVersions({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+  contentType: "value",
+  contentId: "uuid-contentId",
+});
+```
+
+
+---
+
+### Developers
+
+`gc.developers` — Get one category's own fields, Delete developer doc category, Edit a developer docs category's text, and more.
+
+#### `getDevelopersDocCategory`
+
+Get one category's own fields
+Retrieves a single developer docs category by its ID, including its name, slug, description, parent relationship, icon, and display order. Returns 404 if the category does not exist or has been soft-deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.developers.getDevelopersDocCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+});
+```
+
+---
+
+#### `deleteDevelopersDocCategory`
+
+Delete developer doc category
+Soft-deletes a developer docs category by moving it to the trash. Returns 404 if the category does not exist or is already deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.developers.deleteDevelopersDocCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+});
+```
+
+---
+
+#### `updateDevelopersDocCategoryMeta`
+
+Edit a developer docs category's text
+Updates a developer docs category's internal handle (name), the title readers see in navigation, and its description. Only the fields sent change. It cannot change the slug, parent, order or icon.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.developers.updateDevelopersDocCategoryMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listDevelopersDocCategories`
+
+List developer docs categories
+Lists a developer docs app's categories as a tree: each carries its children inline, sorted by display order, and a root has a null parentId. Trashed categories are left out.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `slug` | `string` | No |
+| `icon` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.listDevelopersDocCategories({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createDevelopersDocCategory`
+
+Create a developer docs category
+Creates a developer docs category. Its slug must be unique within the app or it is refused with a 409. parentId nests it under another category; order sets its place among siblings and is assigned when absent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.developers.createDevelopersDocCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getDevelopersDoc`
+
+Get one doc with its markup, copy, page fields and shell
+Returns one developer doc by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties` (its order, its categoryIds, and a stored `websiteAppId` that neither its address nor its shell reads). Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `docId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.getDevelopersDoc({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  docId: "uuid-docId",
+});
+```
+
+---
+
+#### `deleteDevelopersDoc`
+
+Delete developer doc
+Moves a developer doc to the project trash, where it can be restored. Its published page is taken down, its files stop counting as in use, and it leaves what the developer docs assistant answers from. Returns 404 if the doc does not exist or is already in the trash.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `docId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.developers.deleteDevelopersDoc({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  docId: "uuid-docId",
+});
+```
+
+---
+
+#### `updateDevelopersDocMeta`
+
+Update a developer doc's title, slug, SEO, excerpt, tags, images and shell
+Updates the page fields of a developer doc, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside, and a stored website app id that neither its address nor its shell reads. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. The slug is unique within the app, and a published doc whose slug changes moves its page to the new address and keeps a redirect from the old one. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `docId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.updateDevelopersDocMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  docId: "uuid-docId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listDevelopersDocs`
+
+List docs in a developer portal, newest first
+Lists all developer docs for the specified app, with support for pagination, filtering by category, filtering by publish status, and full-text search across names and slugs. Returns docs sorted by creation date (newest first) by default.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `isListed` | `string` | No |
+| `categoryId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.listDevelopersDocs({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createDevelopersDoc`
+
+Create a doc, empty or holding its markup; slug must be unique, status defaults to draft
+Creates a new developer doc in the specified app. name and slug are both required, and the slug is the URL segment: it must be unique within the app or the call fails with a 409. `html` and `locales` create it holding its document, written as a save writes them: the markup carries each element's settings as attributes and each word as `{{ 'key' | t }}`, and `locales` is the text behind those keys. Without them it starts empty. categoryIds files the doc under one or more categories, and order sets its position among the app's docs, after the last one when absent. status defaults to 'draft' while isListed defaults to true. A doc created as 'published' is also added to what the developer docs assistant answers from, so publishing is more than a visibility change. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.developers.createDevelopersDoc({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `updateDevelopersLandingMeta`
+
+Update the developer portal landing page's title, SEO, excerpt, tags, images and shell
+Updates the page fields of the developer portal landing page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside, and a stored website app id that neither its address nor its shell reads. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is its address and cannot change, though sending the slug it has is accepted. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.updateDevelopersLandingMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getDevelopersSyncLogs`
+
+Get the SDK and OpenAPI sync status and recent runs; diagnostic only, starts nothing
+Returns recent SDK sync events and last-synced timestamps for both OpenAPI and SDK sync, newest first. It is diagnostic only: it reports syncs and cannot start one.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.developers.getDevelopersSyncLogs({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+
+---
+
+### Drafts
+
+`gc.drafts` — Unarchive a draft, Archive a draft, Draft AI edits to existing content, and more.
+
+#### `unarchiveDraft`
+
+Unarchive a draft
+Puts an archived draft back in the default list. A draft that is not archived is returned unchanged.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `draftId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.drafts.unarchiveDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  draftId: "uuid-draftId",
+});
+```
+
+---
+
+#### `archiveDraft`
+
+Archive a draft
+Hides an accepted or partially accepted draft from the default list without deleting it, keeping it as a record of what was proposed and decided. A draft in any other status is refused.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `draftId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.drafts.archiveDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  draftId: "uuid-draftId",
+});
+```
+
+---
+
+#### `generateEditDraft`
+
+Draft AI edits to existing content
+Stages AI edits to existing content as a reviewable draft. The AI builds the edited copy in the background, so this returns a draftId with status 'pending'. Live content changes only when the draft is accepted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<{
+    draftId: string;
+    status: unknown;
+    packageId?: string | null;
+  }>`
+
+```typescript
+const result = await gc.drafts.generateEditDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getDraft`
+
+Get a draft and its build status
+Returns one AI-generated draft: its prompt, generated content, tool calls and sources, with a quality score and issues when vision QA ran. status is 'pending' while it builds, five to fifteen minutes for a new page and less for an edit, then 'ready', 'failed' or 'cancelled'.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `draftId` | `string` | Yes |
+| `lite` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.drafts.getDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  draftId: "uuid-draftId",
+});
+```
+
+---
+
+#### `deleteDraft`
+
+Delete a draft
+Permanently deletes a rejected, failed or cancelled draft. A draft in any other status is refused with 409.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `draftId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.drafts.deleteDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  draftId: "uuid-draftId",
+});
+```
+
+---
+
+#### `generateNewDraft`
+
+Draft new content from a prompt
+Generates new content as a reviewable draft from a prompt; nothing publishes until it is accepted. The AI builds layout, copy, styles and a vision check in the background, in five to fifteen minutes, so this returns a draftId with status 'pending'. contentType defaults to 'website_page'.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<{
+    draftId: string;
+    status: unknown;
+    packageId?: string | null;
+  }>`
+
+```typescript
+const result = await gc.drafts.generateNewDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `createEditDraft`
+
+Create a copy-on-write draft of existing content for manual editing, no AI
+Creates a draft copy of existing content for non-destructive editing. The original stays untouched until the draft is accepted. On accept, the copy's content replaces the original. On reject, the copy is deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<{
+    draftId: string;
+    status: unknown;
+    packageId?: string | null;
+  }>`
+
+```typescript
+const result = await gc.drafts.createEditDraft({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listDrafts`
+
+List a project's drafts
+Lists a project's AI-generated drafts, newest first. Archived drafts are left out unless includeArchived is true.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `name` | `string` | No |
+| `prompt` | `string` | No |
+| `contentType` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+| `includeArchived` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.drafts.listDrafts({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Email
+
+`gc.email` — Send transactional email, Get a contact's email timeline, Get one email with its markup, copy, subject and status, and more.
+
+#### `sendTransactionalEmail`
+
+Send transactional email
+Sends a single transactional email to a specific recipient using an email template. Used for one-off emails like order confirmations, password resets, etc.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    messageId?: string;
+    error?: string;
+  }>`
+
+```typescript
+const result = await gc.email.sendTransactionalEmail({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getContactEmailTimeline`
+
+Get a contact's email timeline
+Returns a contact's past and planned email sends, upcoming first, then recent, each with opens, clicks, bounces and complaints. A send staged in a ready Mind sends draft carries that draftId, and the response's draftId names the contact's active sends draft.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `contactId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.getContactEmailTimeline({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  contactId: "uuid-contactId",
+});
+```
+
+---
+
+#### `getEmail`
+
+Get one email with its markup, copy, subject and status
+Returns one email by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its slug, status, publish dates and header and footer ids, the rest null), and what only an email has in `properties` (its subject, preheader and trigger description). Beside it, by reference (contentType, id and name): the header and footer it is sent inside and the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `emailId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.getEmail({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  emailId: "uuid-emailId",
+});
+```
+
+---
+
+#### `deleteEmail`
+
+Delete email
+Soft-deletes an email by moving it to the project trash. Can be restored from trash later.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `emailId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.email.deleteEmail({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  emailId: "uuid-emailId",
+});
+```
+
+---
+
+#### `updateEmailMeta`
+
+Update an email's name, slug, subject, preheader, send-trigger sentence, header and footer, not its markup or status
+Updates the fields that describe an email rather than govern it: its internal name and slug, the subject line, the preheader, and the trigger description saying when the Mind should send it. Only the fields you send are changed. An email is sent rather than served, so its slug is no public address, but a code-triggered send finds the email by it. Subject and preheader are the two reader-facing strings, and they are what an inbox prints side by side; emails have no title. Left null, the preheader slot is filled by whatever the body opens with. Can rebind the header and footer. Cannot change the email's markup, copy or status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `emailId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.updateEmailMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  emailId: "uuid-emailId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listEmails`
+
+List emails in an email app, A to Z by name unless sorted
+Returns a list of all emails for the specified app. Each email includes its name, subject line, trigger description, markup (`html`) and words (`locales`), and associated header/footer references. The trigger description is natural language, and it is what Mind reads to decide what to send to which contact and when.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `slug` | `string` | No |
+| `name` | `string` | No |
+| `headerId` | `string` | No |
+| `footerId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.listEmails({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `getEmailFooter`
+
+Get one email footer with its markup and copy
+Returns one email footer by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `footerId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.getEmailFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  footerId: "uuid-footerId",
+});
+```
+
+---
+
+#### `deleteEmailFooter`
+
+Delete email footer
+Moves an email footer to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `footerId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.email.deleteEmailFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  footerId: "uuid-footerId",
+});
+```
+
+---
+
+#### `listEmailFooters`
+
+List footers in an email app, A to Z by name unless sorted
+Returns a list of all email footers for the specified app. Footers contain branding, unsubscribe links, and legal text appended to emails.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.listEmailFooters({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createEmailFooter`
+
+Create a reusable email footer, empty or holding its markup
+Creates a new email footer for branding, unsubscribe links and legal text. A footer is the usual home for the unsubscribe link and legal text a send requires. `html` and `locales` create it holding its document, written as a save writes them: the markup carries each element's settings as attributes and each word as `{{ 'key' | t }}`, and `locales` is the text behind those keys. Without them it starts empty. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.email.createEmailFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getEmailHeader`
+
+Get one email header with its markup and copy
+Returns one email header by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `headerId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.getEmailHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  headerId: "uuid-headerId",
+});
+```
+
+---
+
+#### `deleteEmailHeader`
+
+Delete email header
+Moves an email header to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `headerId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.email.deleteEmailHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  headerId: "uuid-headerId",
+});
+```
+
+---
+
+#### `listEmailHeaders`
+
+List headers in an email app, A to Z by name unless sorted
+Returns a list of all email headers for the specified app. Headers contain branding and navigation elements prepended to emails.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.listEmailHeaders({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createEmailHeader`
+
+Create a reusable email header, empty or holding its markup
+Creates a new email header for branding and navigation. A header is shared across emails rather than built per send. `html` and `locales` create it holding its document, written as a save writes them: the markup carries each element's settings as attributes and each word as `{{ 'key' | t }}`, and `locales` is the text behind those keys. Without them it starts empty. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.email.createEmailHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getEmailSend`
+
+Get an email send
+Returns one send and its full event log: delivered, open, click, bounce, complaint and unsubscribe.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `sendId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.getEmailSend({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  sendId: "uuid-sendId",
+});
+```
+
+---
+
+#### `updateEmailSend`
+
+Update a send to reschedule or cancel; only planned and queued rows accept edits
+Reschedule, cancel, or adjust metadata on a send row. Cannot modify rows with status='sent' or status='failed'.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `sendId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.updateEmailSend({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  sendId: "uuid-sendId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listEmailSends`
+
+List email sends
+Lists an email app's past, queued and planned sends, latest first by sent time, else scheduled time, else creation time. Filters by email, contact or status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `emailId` | `string` | No |
+| `contactId` | `string` | No |
+| `status` | `string` | No |
+| `locale` | `string` | No |
+| `recipientEmail` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.email.listEmailSends({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createEmailSend`
+
+Create an email send
+Creates a send to one contact, planned or queued. A planned send emails nothing and Mind may reorder it; a queued send with scheduledFor set is sent by a worker at that time. Only the worker records sent or failed.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.email.createEmailSend({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Feature Requests
+
+`gc.featureRequests` — List everyone's feature requests ranked by votes, showing whether you voted, List feature requests you filed, with status, vote count and GitHub issue link, List comments for a feature request, and more.
+
+#### `listPopularFeatureRequests`
+
+List everyone's feature requests ranked by votes, showing whether you voted
+Returns all non-merged, non-cancelled feature requests sorted by vote count. Includes whether the current user has voted for each request and the comment count. Does not expose user identity information for privacy.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `priority` | `string` | No |
+| `voteCount` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.featureRequests.listPopularFeatureRequests({
+  page: 1,
+});
+```
+
+---
+
+#### `listMyFeatureRequests`
+
+List feature requests you filed, with status, vote count and GitHub issue link
+Returns all feature requests submitted by the current user (up to 100). Each request includes its title, description, priority, status (open/planned/shipped/cancelled), vote count, and linked GitHub issue details if any.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `priority` | `string` | No |
+| `source` | `string` | No |
+| `voteCount` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.featureRequests.listMyFeatureRequests({
+  page: 1,
+});
+```
+
+---
+
+#### `listFeatureRequestComments`
+
+List comments for a feature request
+Returns all team comments and responses for a specific feature request owned by the current user. Each comment includes its ID, the comment text, the author name, and a creation timestamp. Comments are returned in chronological order.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `featureRequestId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `author` | `string` | No |
+| `source` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.featureRequests.listFeatureRequestComments({
+  featureRequestId: "uuid-featureRequestId",
+  page: 1,
+});
+```
+
+
+---
+
+### Forms
+
+`gc.forms` — Count a form's blocked submissions, Get one form's markup, copy and settings, Delete form, and more.
+
+#### `getFormBlockedSubmissions`
+
+Count a form's blocked submissions
+Returns how many submissions this form refused in the last windowDays, grouped by reason, with each reason's latest occurrence. Reasons are 'honeypot' for the always-on trap and 'captcha:<verdict>' for the paid widget. Refused payloads are never stored, so only counts return.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+| `windowDays` | `number` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.getFormBlockedSubmissions({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+});
+```
+
+---
+
+#### `getForm`
+
+Get one form's markup, copy and settings
+Returns one form by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its slug, the rest null for a form), and what only its type has in `properties` (its description, settings and whether it is active). Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.getForm({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+});
+```
+
+---
+
+#### `deleteForm`
+
+Delete form
+Soft-delete a form by moving it to the trash. The form and its data are not permanently destroyed and can potentially be restored. Requires app settings write permission. Returns a success indicator.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.forms.deleteForm({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+});
+```
+
+---
+
+#### `updateFormMeta`
+
+Update a form's name, description and settings; not its markup, slug or active state
+Updates the fields that describe a form rather than govern it: its internal name, its description, and its settings — the message a visitor sees after submitting, the button label, the submission limit and the CRM tags. Only the fields you send are changed, and settings merge per key, so sending one leaves the rest alone. The editable settings are successMessage, submitButtonText, submissionLimit, hideFormOnComplete, closeDialogOnComplete, gcUrlRedirect, captchaEnabled, tags and source. Cannot change the form's slug, markup, copy or active state.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.updateFormMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getFormSubmission`
+
+Get a form submission
+Returns one form submission: its answers keyed by form field, a label for each answer in the caller's language, and metadata including user agent, IP address, referer, time, tags and source.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+| `submissionId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.getFormSubmission({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+  submissionId: "uuid-submissionId",
+});
+```
+
+---
+
+#### `listFormSubmissions`
+
+List a form's submissions
+Lists a form's submissions, newest first, each with its answers and metadata: user agent, IP address, referer, time, tags and source. Search matches any value inside the answers, ignoring case. Sorts on createdAt only.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `formId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.listFormSubmissions({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  formId: "uuid-formId",
+  page: 1,
+});
+```
+
+---
+
+#### `listForms`
+
+List forms in a Forms app with their submission counts, A to Z by name unless sorted
+Returns a paginated list of the forms in the specified Forms app. Each form includes its id, name, slug, description, markup (`html`) and copy (`locales`), settings, whether it is active, its timestamps and how many submissions it has received. search matches name or slug case-insensitively, and the filter keys are slug, isActive, createdAt and updatedAt. Sorting is available over name, slug, isActive, createdAt and updatedAt, by name A to Z by default; submissionCount cannot be sorted on, because it is counted by a join the pager does not carry.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `slug` | `string` | No |
+| `isActive` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.forms.listForms({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+
+---
+
+### Health
+
+`gc.health` — Get a unique LLM-generated message, proving the AI pipeline is live, and more.
+
+#### `getHealthEcho`
+
+Get a unique LLM-generated message, proving the AI pipeline is live
+Sends a prompt to the AI service, which calls the language model to generate a unique message. A successful response with a message confirms the full chain is working: API, then AI service, then the model. Each call returns a different message, proving the model is live.
+
+**Returns:** `Promise<{
+    status: string;
+    message?: string;
+    error?: string;
+  }>`
+
+```typescript
+const result = await gc.health.getHealthEcho();
+```
+
+
+---
+
+### Ideas
+
+`gc.ideas` — Unarchive an idea, Approve an idea, Archive an idea, and more.
+
+#### `unarchiveIdea`
+
+Unarchive an idea
+Puts an archived idea back in the default list. Any archived idea can be unarchived, whatever its status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `ideaId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.unarchiveIdea({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  ideaId: "uuid-ideaId",
+});
+```
+
+---
+
+#### `approveIdea`
+
+Approve an idea
+Approves a pending idea and prepares its plan, the stage before a draft. When a ready plan already exists, it accepts that plan instead and starts its draft. An idea not in 'pending' status, or one whose active plan is not 'ready', is refused.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `ideaId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.approveIdea({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  ideaId: "uuid-ideaId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `archiveIdea`
+
+Archive an idea
+Hides a finished idea from the default list without deleting it; nothing else about it changes. A dismissed idea can always be archived. An idea that became a draft can be archived once that draft is finished.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `ideaId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.archiveIdea({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  ideaId: "uuid-ideaId",
+});
+```
+
+---
+
+#### `dismissIdea`
+
+Dismiss an idea
+Dismisses a pending idea, with an optional reason. Mind keeps track of dismissed ideas and does not suggest them again.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `ideaId` | `string` | Yes |
+| `data` | `{
+    reason?: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.dismissIdea({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  ideaId: "uuid-ideaId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getIdea`
+
+Get an idea's rationale and outline
+Returns one Mind idea: title, rationale, outline, priority, similarity score and status. The rationale says why the content should exist and the outline is a brief for generating it. A lower similarity score means a bigger gap from existing content.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `ideaId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.getIdea({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  ideaId: "uuid-ideaId",
+});
+```
+
+---
+
+#### `listIdeas`
+
+List Mind ideas for a project
+Lists a project's Mind ideas. An idea proposes one change: an edit to a page new material bears on, a new page for material with no home, or removing something nothing reaches any more. Each has a name, rationale, priority, target content type and status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `priority` | `string` | No |
+| `appId` | `string` | No |
+| `contentType` | `string` | No |
+| `targetContentType` | `string` | No |
+| `operationKey` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+| `includeArchived` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.listIdeas({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `startIdeaGeneration`
+
+Start this project's idea generation now
+Generates this project's ideas now, when its inputs have changed and settled, instead of waiting for the ten-minute tick. It does not force a run: a project with nothing pending, mid-ingest or already running answers started=false with the reason, and no model is called. It returns no ideas itself.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.ideas.startIdeaGeneration({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+
+---
+
+### Invitations
+
+`gc.invitations` — Resend an invitation, Get an invitation by ID, List organization invitations, and more.
+
+#### `resendOrganizationInvitation`
+
+Resend an invitation
+Sends the invitation email again to the same address and extends the expiry by seven days. The existing token is kept, so a link from an earlier email still works. The 'invitationId' param is the invitation UUID. Returns the invitation with 'emailSent' reporting whether the mail went out — a false value means the invitation is still pending and the email failed, not that the call failed. Returns 400 if the invitation was already accepted, and 404 if it does not exist. Requires owner or admin role.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `invitationId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.invitations.resendOrganizationInvitation({
+  organizationId: "uuid-organizationId",
+  invitationId: "uuid-invitationId",
+});
+```
+
+---
+
+#### `getOrganizationInvitation`
+
+Get an invitation by ID
+Retrieves a single invitation by its ID within an organization. Returns the invitation object including invitee email, assigned role, status (pending, accepted, expired), creator, and timestamps. The 'invitationId' param is the invitation UUID. Returns 404 if the invitation does not exist.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `invitationId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.invitations.getOrganizationInvitation({
+  organizationId: "uuid-organizationId",
+  invitationId: "uuid-invitationId",
+});
+```
+
+---
+
+#### `listOrganizationInvitations`
+
+List organization invitations
+Lists an organization's invitations, pending, accepted and expired, each with the invitee's email, role, status, creation date and expiry. Only an owner or admin may list them.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `role` | `string` | No |
+| `email` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.invitations.listOrganizationInvitations({
+  organizationId: "uuid-organizationId",
+  page: 1,
+});
+```
+
+
+---
+
+### KB
+
+`gc.kb` — Get one article with its markup, copy, page fields and shell, Delete KB article, Update a knowledge base article's title, slug, SEO, excerpt, tags, images and shell, and more.
+
+#### `getKbArticle`
+
+Get one article with its markup, copy, page fields and shell
+Returns one knowledge base article by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties` (its order, its categoryIds, and a stored `websiteAppId` that neither its address nor its shell reads). Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `articleId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.kb.getKbArticle({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  articleId: "uuid-articleId",
+});
+```
+
+---
+
+#### `deleteKbArticle`
+
+Delete KB article
+Soft-deletes a knowledge base article by moving it to the trash. Also removes the article from the AI knowledge base. Returns 404 if the article does not exist or is already deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `articleId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.kb.deleteKbArticle({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  articleId: "uuid-articleId",
+});
+```
+
+---
+
+#### `updateKbArticleMeta`
+
+Update a knowledge base article's title, slug, SEO, excerpt, tags, images and shell
+Updates the page fields of a knowledge base article, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside, and the website app whose shell it borrows. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. The slug is unique within the app, and a published article whose slug changes keeps a redirect from its old address. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `articleId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.kb.updateKbArticleMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  articleId: "uuid-articleId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listKbArticles`
+
+List articles in one KB app, newest first
+Lists all knowledge base articles for the specified app, with support for pagination, filtering by category, filtering by publish status, and full-text search across names and slugs. Returns articles sorted by creation date (newest first) by default.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `slug` | `string` | No |
+| `status` | `string` | No |
+| `isListed` | `string` | No |
+| `categoryId` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+| `publishedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.kb.listKbArticles({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createKbArticle`
+
+Create an article, empty or holding its markup; publishing also adds it to AI chat
+Creates a new knowledge base article in the specified app. name and slug are both required, and the slug is the URL segment: it must be unique within the app or the call fails with a 409. `html` and `locales` create it holding its document, written as a save writes them: the markup carries each element's settings as attributes and each word as `{{ 'key' | t }}`, and `locales` is the text behind those keys. Without them it starts empty. Display order is assigned automatically, categoryIds files the article under one or more categories, and order sets its position within them. featuredImageUrl takes a file reference (file:{uuid}) rather than a resolved URL, which keeps the image tracked as in-use so it cannot be deleted out from under the article. layoutId, headerId and footerId bind the shell it renders inside, and omitting them inherits the app default. status defaults to 'draft' while isListed defaults to true. An article created as 'published' is added to what the knowledge base assistant answers from. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.kb.createKbArticle({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getKbCategory`
+
+Get a knowledge base category
+Returns one knowledge base category: name, slug, description, parent, icon and display order, without its articles. A missing or trashed category is a 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.kb.getKbCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+});
+```
+
+---
+
+#### `deleteKbCategory`
+
+Delete KB category
+Soft-deletes a knowledge base category by moving it to the trash. Returns 404 if the category does not exist or is already deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.kb.deleteKbCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+});
+```
+
+---
+
+#### `updateKbCategoryMeta`
+
+Update a category's handle, public title and description; cannot re-slug, reorder or re-parent it
+Updates a knowledge base category's internal handle, its public title and its description, the blurb shown beneath it in listings and on its own page. Only the fields you send are changed. name is the handle operators search by and no reader ever sees; title is the label on the page and in listings. Cannot change the category's slug or icon, reorder it, or move it in the hierarchy — a category slug sits in the public path of every article beneath it and re-slugging leaves no redirect.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `categoryId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<Record<string, unknown>>`
+
+```typescript
+const result = await gc.kb.updateKbCategoryMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  categoryId: "uuid-categoryId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listKbCategories`
+
+List knowledge base categories
+Lists a knowledge base app's categories as a tree: each carries its children inline, sorted by display order, and a root has a null parentId. Trashed categories are left out.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `slug` | `string` | No |
+| `icon` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.kb.listKbCategories({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createKbCategory`
+
+Create a category, optionally nested under a parent; order assigned automatically
+Creates a new knowledge base category in the specified app. name and slug are both required, and the slug is the URL segment: it must be unique within the app or the call fails with a 409. parentId nests the category under another, order sets its position among siblings and is assigned automatically when absent, and icon and description are display only. Categories are used to organize articles within the knowledge base.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.kb.createKbCategory({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `updateKbLandingMeta`
+
+Update the knowledge base landing page's title, SEO, excerpt, tags, images and shell
+Updates the page fields of the knowledge base landing page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside, and a stored website app id that neither its address nor its shell reads. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is its address and cannot change, though sending the slug it has is accepted. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.kb.updateKbLandingMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Me
+
+`gc.me` — List your suspension appeal thread, both your messages and admin replies, List the caller's notifications, filterable by read status and type, List my organizations, and more.
+
+#### `listMySuspensionMessages`
+
+List your suspension appeal thread, both your messages and admin replies
+Returns the full suspension appeal message thread for the current user. Each message includes the sender (user or admin), the message content, and a timestamp. Only available to users with an active or past suspension.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `authorType` | `string` | No |
+| `authorId` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.listMySuspensionMessages({
+  page: 1,
+});
+```
+
+---
+
+#### `listMyNotifications`
+
+List the caller's notifications, filterable by read status and type
+Returns a paginated list of notifications for the authenticated user. Filters are read status, type, subject — what a notification is about, such as ai-content, billing, or platform for operator notices — and scope, as a scopeKind with its scopeId. Each notification includes its type, title, message, read status, and associated resource reference.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `id` | `string` | No |
+| `status` | `string` | No |
+| `type` | `string` | No |
+| `kind` | `string` | No |
+| `scopeKind` | `string` | No |
+| `scopeId` | `string` | No |
+| `subject` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.listMyNotifications({
+  page: 1,
+});
+```
+
+---
+
+#### `listMyOrganizations`
+
+List my organizations
+Lists the organizations the signed-in user belongs to, each with its ID, name, slug, logo URL and the user's role in it (owner, admin, editor or viewer).
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `slug` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.listMyOrganizations({
+  page: 1,
+});
+```
+
+---
+
+#### `listMyInvitations`
+
+List my pending invitations
+Lists the pending organization invitations addressed to the signed-in user's email, each with the organization, the role offered, who sent it and when.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `role` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.listMyInvitations({
+  page: 1,
+});
+```
+
+---
+
+#### `listMyActivities`
+
+List my activity
+Lists activity performed by or affecting the signed-in user. Each entry has the action, the resource type and ID it touched, the actor and a timestamp.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `action` | `string` | No |
+| `resourceType` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.listMyActivities({
+  page: 1,
+});
+```
+
+---
+
+#### `getMe`
+
+Get my profile and memberships
+Returns the signed-in user's profile, preferences, suspension status and isPlatformAdmin flag. Roles are per organization and project, in organizations[].memberRole and projects[].role; `permissions` is empty except for platform admins. Creates the user on first sign-in.
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.me.getMe();
+```
+
+
+---
+
+### Organization Members
+
+`gc.organizationMembers` — List a member's project access, List a member's app access, Get member activities, and more.
+
+#### `listMemberProjectMemberships`
+
+List a member's project access
+Lists every project in the organization with the given member's role on it, or null where they have no direct project membership.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `role` | `string` | No |
+| `joinedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizationMembers.listMemberProjectMemberships({
+  organizationId: "uuid-organizationId",
+  memberId: "uuid-memberId",
+  page: 1,
+});
+```
+
+---
+
+#### `listMemberAppMemberships`
+
+List a member's app access
+Lists every app across the organization's projects with the given member's role on it, or null where they have none, each with its project. A project role does not grant access inside an app.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `appType` | `string` | No |
+| `role` | `string` | No |
+| `projectId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizationMembers.listMemberAppMemberships({
+  organizationId: "uuid-organizationId",
+  memberId: "uuid-memberId",
+  page: 1,
+});
+```
+
+---
+
+#### `listOrganizationMemberActivities`
+
+Get member activities
+Returns a paginated activity feed for a specific member within an organization. Activities include actions the member has performed such as project updates, document edits, member management changes, and settings modifications. Each activity entry includes the action type, resource details, and timestamp. Supports pagination via page and pageSize query parameters.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `action` | `string` | No |
+| `resourceType` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizationMembers.listOrganizationMemberActivities({
+  organizationId: "uuid-organizationId",
+  memberId: "uuid-memberId",
+  page: 1,
+});
+```
+
+---
+
+#### `getOrganizationMember`
+
+Get an organization member
+Returns one organization member by member ID, not user ID: their name, email, avatar, role, title and join date. A member not in this organization is a 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizationMembers.getOrganizationMember({
+  organizationId: "uuid-organizationId",
+  memberId: "uuid-memberId",
+});
+```
+
+---
+
+#### `listOrganizationMembers`
+
+List organization members
+Lists an organization's members, each with member ID, name, email, avatar, role (owner, admin, editor or viewer), title and join date.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `role` | `string` | No |
+| `title` | `string` | No |
+| `userId` | `string` | No |
+| `invitedBy` | `string` | No |
+| `joinedAt` | `string` | No |
+| `invitedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizationMembers.listOrganizationMembers({
+  organizationId: "uuid-organizationId",
+  page: 1,
+});
+```
+
+
+---
+
+### Organizations
+
+`gc.organizations` — Get a service account, List an organization's service accounts, newest first, Get an organization, and more.
+
+#### `getServiceAccount`
+
+Get a service account
+Returns the full details of a specific service account, including its name, description, role, and creation metadata. Only organization owners and admins can view service account details.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `accountId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizations.getServiceAccount({
+  organizationId: "uuid-organizationId",
+  accountId: "uuid-accountId",
+});
+```
+
+---
+
+#### `listServiceAccounts`
+
+List an organization's service accounts, newest first
+Returns all service accounts configured for the organization. Service accounts are non-human identities used for programmatic API access via API keys. Only organization owners and admins can view service accounts.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `email` | `string` | No |
+| `createdAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizations.listServiceAccounts({
+  organizationId: "uuid-organizationId",
+  page: 1,
+});
+```
+
+---
+
+#### `getOrganization`
+
+Get an organization
+Returns one organization by ID: its name, slug, logo URL, status, member count and timestamps.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizations.getOrganization({
+  organizationId: "uuid-organizationId",
+});
+```
+
+---
+
+#### `getOrganizationBySlug`
+
+Get an organization by slug
+Returns one organization by its slug, such as 'my-company': its ID, name, slug, logo URL, status, member count and timestamps. No organization with that slug is a 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `slug` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.organizations.getOrganizationBySlug({
+  slug: "my-item",
+});
+```
+
+
+---
+
+### People
+
+`gc.people` — Approve a segment, Preview a segment's members, Erase a person — sever, scrub, retain, and more.
+
+#### `approveSegment`
+
+Approve a segment
+Records that a person reviewed a segment's compiled tree and its preview, and approved it. A segment that is not compiled, or whose compile failed, cannot be approved. Editing the description later clears the approval.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `segmentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.approveSegment({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  segmentId: "uuid-segmentId",
+});
+```
+
+---
+
+#### `getSegmentPreview`
+
+Preview a segment's members
+Evaluates a segment's compiled tree over live people now and returns the total, how many can be emailed, and a sample of members. Membership is never stored. Works before approval. A segment not yet compiled is refused with a conflict carrying its last compile error.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `segmentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.getSegmentPreview({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  segmentId: "uuid-segmentId",
+});
+```
+
+---
+
+#### `erasePerson`
+
+Erase a person — sever, scrub, retain
+The delete-me flow (artefact-retention-and-scrubbing): runs every app's forget handler while the person still resolves — chat transcripts blanked wholesale, submission values and delivery addresses scrubbed by field type, tenant-authored content untouched — then tombstones the email identifiers (Apollo's rule: deletion without a tombstone is a revolving door) and deletes the person, severing every reference. Every row and every aggregate survives; the only data destroyed is data that could name somebody. The returned ledger row stays pending until every handler reports done; a failed request is visible and safely re-run. One behavior, no settings. Operator-authenticated, so no email confirmation is required on this path.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+
+```typescript
+const result = await gc.people.erasePerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+});
+```
+
+---
+
+#### `setPersonField`
+
+Set a custom field on a person
+Merges one key into a person's custom properties, leaving the others as they are. The value is stored as {value, at, source: 'manual'}: a plain value is wrapped, and an envelope read earlier passes through unchanged.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+| `data` | `{
+    key: string;
+    value: unknown;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.setPersonField({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listPersonTimeline`
+
+List a person's timeline
+Lists everything one person has done across the project, newest first: pages read, forms submitted, chats, emails received. Includes their anonymous activity from before they were identified. Each entry has a plain-language description and any counts behind it. An erased person's timeline is empty.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.listPersonTimeline({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+  page: 1,
+});
+```
+
+---
+
+#### `tagPerson`
+
+Tag a person
+Adds a free-form tag to a person and returns the person. Tags group people for segments and for gating marketing messages. Adding a tag the person already has changes nothing.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+| `data` | `{
+    tag: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.tagPerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `untagPerson`
+
+Remove a tag from a person
+Removes a tag from a person and returns the person. Removing a tag the person does not have changes nothing.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+| `data` | `{
+    tag: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.untagPerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getPersonPropertyKeys`
+
+List people's property keys
+Lists every custom property key on the project's people, with how many people carry it, a few sample values and the sources that wrote it. Shows keys that have drifted apart, such as team_size and company_size.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.getPersonPropertyKeys({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+---
+
+#### `mergePersonPropertyKeys`
+
+Merge two person property keys
+Renames fromKey to toKey on every person carrying it. Where a person has both, the newer value wins, and a moved value records mergedFrom so the rename stays on the record.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `{
+    fromKey: string;
+    toKey: string;
+  }` | Yes |
+
+**Returns:** `Promise<{
+    peopleMoved: number;
+  }>`
+
+```typescript
+const result = await gc.people.mergePersonPropertyKeys({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getSegment`
+
+Get a segment
+Returns one segment: its description, the compiled filter tree, any compile error, and its two gates, compiledAt and approvedAt.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `segmentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.getSegment({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  segmentId: "uuid-segmentId",
+});
+```
+
+---
+
+#### `updateSegment`
+
+Update a segment
+Updates a segment. A new description clears its compilation and approval and queues a recompile, so its membership is not served again until it recompiles and a person approves it. A rename alone clears neither.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `segmentId` | `string` | Yes |
+| `data` | `{
+    name?: string;
+    description?: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.updateSegment({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  segmentId: "uuid-segmentId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `deleteSegment`
+
+Delete a segment definition
+Removes the saved definition and its compilation. Membership is computed, never stored, so deletion touches no person and leaves nothing behind.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `segmentId` | `string` | Yes |
+
+```typescript
+const result = await gc.people.deleteSegment({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  segmentId: "uuid-segmentId",
+});
+```
+
+---
+
+#### `getPerson`
+
+Get a person
+Returns one person: name, email address and its subscription state, phone, title, department, status, source, tags, and their CRM company when one is linked.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.getPerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+});
+```
+
+---
+
+#### `updatePerson`
+
+Update person
+Updates a person. All fields are optional — only provided fields change. A changed email replaces the person's email identifier (the subscription flag carries across); 409 on an email or phone another person already holds.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `personId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.updatePerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  personId: "uuid-personId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getPersonByEmail`
+
+Resolve a person by email address
+Looks the address up in the project's identifier table and returns the person it points at. 404 when the address is unknown or unlinked. The lookup is one identifier read — no app hunt, no search.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `email` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.getPersonByEmail({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  email: "value",
+});
+```
+
+---
+
+#### `identify`
+
+Attach an email address to an anonymous visitor
+Attaches an email address to the person behind a browser, finding them or creating them, so everything that browser did before now belongs to a named person. Profile fields are filled in from the traits provided, and existing values are never overwritten. Typing an address does not prove ownership of it, so the address is recorded as claimed rather than verified and grants no access to anything. An address that has asked to be forgotten creates nobody and is treated as if the visitor were still anonymous.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.identify({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listErasures`
+
+The deletion ledger, newest first
+Every erasure the project has run — the tenant's record that a deletion request was honoured, and the work queue that makes a half-finished one visible: a request stays pending until every app's forget handler reports done, and a failed row shows which handler stopped and why. Rows deliberately identify nobody: no name, no address — the suppression tombstone on the identifier is what blocks a re-add; this only proves the erasure ran.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.listErasures({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `listSegments`
+
+List segments
+Lists the project's segments: audiences described in plain words and compiled by Mind into a filter tree. Membership is evaluated on every read, never stored. Each row shows compiledAt and approvedAt, and membership is served only once both are set.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.listSegments({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `createSegment`
+
+Create a segment
+Creates a segment from a plain-language description, which Mind then compiles into a filter tree. Its membership is served only after the tree is approved. Names are unique in the project, ignoring case.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `{
+    name: string;
+    description: string;
+  }` | Yes |
+
+```typescript
+const result = await gc.people.createSegment({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listPeople`
+
+List people
+Lists the project's people, whether or not a CRM app is installed, alphabetical by last name. Each person has their email address and its subscription state, and their CRM company when one exists.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `source` | `string` | No |
+| `title` | `string` | No |
+| `department` | `string` | No |
+| `locale` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.people.listPeople({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `createPerson`
+
+Create person
+Creates a person in the project. Requires firstName and lastName. An email becomes a linked identifier (asserted — typing an address proves nothing about owning it), and email uniqueness is per project. Optionally file under a CRM company via companyId.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.people.createPerson({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `track`
+
+Record something a visitor did
+Records one thing a visitor did, permanently: who it was, what it concerned, a plain-language description of what happened, and any exact values worth keeping. It works for visitors nobody has named yet — the activity is held against the browser and joins a person later if an email is ever attached to it. The description must not contain personal details such as a name or an address; those live on the person and are looked up when the activity is read.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.people.track({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Plans
+
+`gc.plans` — Unarchive a plan, Approve a plan, Archive a plan, and more.
+
+#### `unarchivePlan`
+
+Unarchive a plan
+Puts an archived plan back in the default list. Any archived plan can be unarchived, whatever its status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `planId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.unarchivePlan({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  planId: "uuid-planId",
+});
+```
+
+---
+
+#### `approvePlan`
+
+Approve a plan
+Approves a ready Mind plan and starts generating a draft from its draft prompt. A plan not in 'ready' status is refused.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `planId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.approvePlan({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  planId: "uuid-planId",
+});
+```
+
+---
+
+#### `archivePlan`
+
+Archive a plan
+Hides a finished plan from the default list without deleting it; nothing else about it changes. A plan still pending, running or awaiting review is refused, because each has work outstanding.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `planId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.archivePlan({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  planId: "uuid-planId",
+});
+```
+
+---
+
+#### `rejectPlan`
+
+Reject a plan
+Rejects a ready Mind plan so it cannot be used to generate a draft.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `planId` | `string` | Yes |
+| `data` | `{
+    reason?: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.rejectPlan({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  planId: "uuid-planId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getPlan`
+
+Get a plan and its paper trail
+Returns one Mind plan with its stream selection, discovery, plan, design, audit, retry history, and draft prompt and spec.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `planId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.getPlan({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  planId: "uuid-planId",
+});
+```
+
+---
+
+#### `listPlans`
+
+List Mind plans for a project
+Lists a project's Mind plans. A plan is how an idea was prepared for draft generation, with its status, stream, planning and audit artifacts, and the final draft prompt and spec.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `status` | `string` | No |
+| `contentType` | `string` | No |
+| `targetContentType` | `string` | No |
+| `ideaId` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+| `startedAt` | `string` | No |
+| `completedAt` | `string` | No |
+| `includeArchived` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.plans.listPlans({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Apps
+
+`gc.projectApps` — Get a project app by slug, Get an app's settings, Update an app's settings, and more.
+
+#### `getProjectAppBySlug`
+
+Get a project app by slug
+Returns one app in the project by its slug: the same object a lookup by ID returns, with name, slug, app type, configuration and timestamps.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appSlug` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.getProjectAppBySlug({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appSlug: "my-app",
+});
+```
+
+---
+
+#### `getAppSettings`
+
+Get an app's settings
+Returns an app's settings and the schema of what that app accepts, for any app type. A type with no settings answers 404 NO_APP_SETTINGS, naming the types that have them. Holds the forms app's notifyEmail, the chat app's escalationEmail and the website app's pageDesign for new pages.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.getAppSettings({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `updateAppSettings`
+
+Update an app's settings
+Merges the given keys into an app's settings, checked against that app's declared schema; an unknown key or a wrong type is a 400 naming it. Keys not sent keep their value, and null clears one. These are app-level settings, not those of one page, form or email.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `{
+    settings: Record<string, unknown>;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.updateAppSettings({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getProjectApp`
+
+Get a project app by ID
+Retrieves the full details of a single app by its unique ID within the specified project. Returns the app's name, slug, app type, configuration settings, and timestamps. The app must belong to the specified project or a 404 error is returned.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.getProjectApp({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `listDeletedProjectApps`
+
+List soft-deleted apps in a project's trash, restorable or permanently deletable
+Returns a list of all soft-deleted (trashed) apps within the specified project. These are apps that have been deleted but not yet permanently removed. Each app includes its full details including name, slug, app type, and deletion timestamp. Trashed apps can be restored using the restore endpoint or permanently deleted using the permanent delete endpoint.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `slug` | `string` | No |
+| `appType` | `string` | No |
+| `isActive` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.listDeletedProjectApps({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `listProjectApps`
+
+List a project's apps
+Lists the project's apps, such as website, email, forms, knowledge base, chat, CRM, developer docs and socials, each with its ID, name, slug, type and configuration. The app ID addresses every app-level operation. Trashed apps are not listed.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `slug` | `string` | No |
+| `appType` | `string` | No |
+| `isActive` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectApps.listProjectApps({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Branding
+
+`gc.projectBranding` — Get a branding profile, List branding profiles, and more.
+
+#### `getProjectBranding`
+
+Get a branding profile
+Returns one branding profile: its name, theme colours, fonts, logo URLs, favicon and other styling, with each resolved value marked derived or chosen.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `brandingId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectBranding.getProjectBranding({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  brandingId: "uuid-brandingId",
+});
+```
+
+---
+
+#### `listProjectBrandings`
+
+List branding profiles
+Returns a page of the project's named branding profiles (such as 'Website Brand'), each with its id, name, colours, fonts, logo URLs, favicon and other styling.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdBy` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectBranding.listProjectBrandings({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Domains
+
+`gc.projectDomains` — Get a domain's DNS verification record, List project domains, and more.
+
+#### `getDomainVerificationInstructions`
+
+Get a domain's DNS verification record
+Returns the DNS record (a CNAME or TXT, with its name and value) the owner adds at their registrar to prove they own a custom domain. The domain cannot be verified or serve content until it is in place.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `domainId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectDomains.getDomainVerificationInstructions({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  domainId: "uuid-domainId",
+});
+```
+
+---
+
+#### `listProjectDomains`
+
+List project domains
+Returns every domain across the project's apps, generated and custom, grouped by app with generated and primary ones first. Each has its hostname, status (pending_dns, verifying_dns, provisioning_cert, provisioning_map, active or failed), whether it is primary, and its app's name and slug.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `appId` | `string` | No |
+| `appType` | `string` | No |
+| `hostname` | `string` | No |
+| `isGenerated` | `string` | No |
+| `isPrimary` | `string` | No |
+| `isVerified` | `string` | No |
+| `verificationStatus` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectDomains.listProjectDomains({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Files
+
+`gc.projectFiles` — Restore an item from the file trash, List places where a file is referenced, Get one folder's name and parent, and more.
+
+#### `restoreFileTrashItem`
+
+Restore an item from the file trash
+Restores a file or folder from the file trash, rebuilt from the snapshot taken when it was deleted. A folder can bring its whole subtree back, keeping the arrangement. A file whose folder is still in the trash comes back at the root. A folder returns counts of the files and folders restored.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `itemId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.restoreFileTrashItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  itemId: "uuid-itemId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listFileReferences`
+
+List places where a file is referenced
+Lists everything in the project that uses this file: pages, posts, headers, footers, sidebars, dialogs, forms, emails, drafts, branding and more. It shows what deleting or replacing the file would affect.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `fileId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `type` | `string` | No |
+| `id` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.listFileReferences({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  fileId: "uuid-fileId",
+  page: 1,
+});
+```
+
+---
+
+#### `getFileFolder`
+
+Get one folder's name and parent
+Retrieves the details of a single folder in the project file manager, including its name, parent folder ID, and creation metadata.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `folderId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.getFileFolder({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  folderId: "uuid-folderId",
+});
+```
+
+---
+
+#### `deleteFileFolder`
+
+Delete a file folder
+Moves a folder and everything in it, files and subfolders, to the file trash, where it can be restored. Returns how many folders and files were moved.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `folderId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.projectFiles.deleteFileFolder({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  folderId: "uuid-folderId",
+});
+```
+
+---
+
+#### `replaceFileContent`
+
+Replace a text file's content
+Overwrites the content of an existing text file: Markdown, plain text, CSV, JSON, YAML, HTML, CSS, JS, XML or SVG. The file keeps its ID, URL, metadata and references. The new content is embedded again for AI search.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `fileId` | `string` | Yes |
+| `data` | `{
+    content: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.replaceFileContent({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  fileId: "uuid-fileId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `permanentDeleteFileTrashItem`
+
+Permanently delete a file trash item
+Permanently deletes one file or folder from the file trash, with its object in cloud storage; a folder takes everything in it. Nothing brings it back, and anything still pointing at the file, such as a page's image, is left referencing something that no longer exists.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `itemId` | `string` | Yes |
+| `data` | `{
+    type: "file" | "folder";
+  }` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.projectFiles.permanentDeleteFileTrashItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  itemId: "uuid-itemId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `openFile`
+
+Read a file's content inline
+Returns a file's content inline. Text files (Markdown, CSV, JSON, YAML, plain text, HTML, CSS, JS, XML, SVG) come as a string in content, and images (PNG, JPG, GIF, WebP) as base64 in base64Content. Files over 10 MB and other types return 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `fileId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.openFile({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  fileId: "uuid-fileId",
+});
+```
+
+---
+
+#### `emptyFileTrash`
+
+Empty the file trash
+Permanently deletes every file and folder in the file trash, with their objects in cloud storage, including items someone else trashed and may have meant to restore. An age in days limits it to entries older than that. Returns counts of the files and folders deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `{
+    olderThanDays?: number;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.emptyFileTrash({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getFile`
+
+Get a file's metadata
+Returns one file's metadata, not its content: filename, MIME type, size, dimensions, storage URL, alt text, caption and folder.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `fileId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.getFile({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  fileId: "uuid-fileId",
+});
+```
+
+---
+
+#### `deleteFile`
+
+Delete a file
+Soft-deletes a file from the project file manager by moving it to the file trash. The file can be restored from trash before it is permanently deleted. Also removes the file from cloud storage if permanently deleted later.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `fileId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.projectFiles.deleteFile({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  fileId: "uuid-fileId",
+});
+```
+
+---
+
+#### `listFileFolders`
+
+List file folders in a project
+Lists the folders in the project file manager. Filter by parentId for one folder's children, or parentId_isnull for the root; with neither, every folder is listed.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `parentId` | `string` | No |
+| `name` | `string` | No |
+| `createdBy` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.listFileFolders({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `searchFiles`
+
+Search files by meaning
+Searches project files by meaning and returns the matching files ranked by relevance: id, filename, MIME type and URL, each with the snippet that matched. Each result is a file rather than a passage.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `mimeType` | `string` | No |
+| `similarity` | `string` | No |
+| `filename` | `string` | No |
+| `query` | `string` | Yes |
+| `limit` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.searchFiles({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+  query: "search term",
+});
+```
+
+---
+
+#### `listFileTrash`
+
+List the file trash
+Lists the files and folders in the project's file trash, newest first, each with its original metadata and when it was trashed. Items stay until they are restored or purged.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `type` | `string` | No |
+| `mimeType` | `string` | No |
+| `parentId` | `string` | No |
+| `deletedBy` | `string` | No |
+| `deletedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.listFileTrash({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `saveFile`
+
+Save a file from text or image content
+Saves a file to the project from text in content, or base64 binary in base64Content, up to 20 MB. Images, PDF, Word and Excel are accepted. Text is embedded for AI search and images are classified, as a console upload does. It is the complete upload path over a tool, in one call.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.saveFile({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listFiles`
+
+List a project's files
+Lists the files (images, documents, media) uploaded to the project. folderId_isnull=true finds root-level files, and mimeType_like=image/ finds every image.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `isPublic` | `string` | No |
+| `grounding` | `string` | No |
+| `mimeType` | `string` | No |
+| `folderId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectFiles.listFiles({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Legal Documents
+
+`gc.projectLegalDocuments` — Publish a draft project legal document, Get a project legal document by ID, Update a draft project legal document, and more.
+
+#### `publishProjectLegalDocument`
+
+Publish a draft project legal document
+Publishes a draft legal document. This cannot be undone: a published document can never be edited or deleted, because users' acceptances point at it. Every enabled locale needs non-empty content first. Earlier versions of the type stay as proof of what earlier users accepted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `documentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectLegalDocuments.publishProjectLegalDocument({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  documentId: "uuid-documentId",
+});
+```
+
+---
+
+#### `getProjectLegalDocument`
+
+Get a project legal document by ID
+Returns a single legal document version for the project, including its localized content map and publish status.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `documentId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectLegalDocuments.getProjectLegalDocument({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  documentId: "uuid-documentId",
+});
+```
+
+---
+
+#### `updateProjectLegalDocument`
+
+Update a draft project legal document
+Updates the localized content of a draft legal document, keyed by locale code. It works only while the document is a draft: a published one is permanent and the database refuses to change it, because the records of who accepted it point at that exact row and would otherwise describe something those people never agreed to. There is no delete for these documents, so correcting a draft in place is the only way to fix a mistake before it goes live, and a published mistake is superseded by a new version rather than edited.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `documentId` | `string` | Yes |
+| `data` | `{
+    content?: Record<string, unknown>;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectLegalDocuments.updateProjectLegalDocument({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  documentId: "uuid-documentId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listProjectLegalDocuments`
+
+List project legal documents
+Returns a paginated list of legal document versions for the project, including drafts and published versions across all document types (terms of service, privacy policy, acceptable use policy, cookie policy, custom).
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `type` | `string` | No |
+| `status` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectLegalDocuments.listProjectLegalDocuments({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `createProjectLegalDocument`
+
+Create a new draft project legal document
+Creates a new draft legal document for the project with auto-incremented version per (project, type). type is one of tos, privacy, aup, cookie or custom. Content is a record keyed by locale code, and every locale the project has enabled must hold non-empty content before the document can be published. A published legal document can never be edited or deleted, because the record of who accepted it points at that exact row.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.projectLegalDocuments.createProjectLegalDocument({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Project Members
+
+`gc.projectMembers` — Get a project member by ID, List project members, and more.
+
+#### `getProjectMember`
+
+Get a project member by ID
+Retrieves the full details of a single project member by their membership ID, including their user profile information, assigned role, and membership metadata.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `memberId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectMembers.getProjectMember({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  memberId: "uuid-memberId",
+});
+```
+
+---
+
+#### `listProjectMembers`
+
+List project members
+Lists the users who are members of the project, with their profile and role.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `role` | `string` | No |
+| `title` | `string` | No |
+| `userId` | `string` | No |
+| `joinedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectMembers.listProjectMembers({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Redirects
+
+`gc.projectRedirects` — Get a project redirect, List project redirects, and more.
+
+#### `getProjectRedirect`
+
+Get a project redirect
+Returns one of the project's URL redirects by id, with its fromPath, toPath, status and source.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `redirectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectRedirects.getProjectRedirect({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  redirectId: "uuid-redirectId",
+});
+```
+
+---
+
+#### `listProjectRedirects`
+
+List project redirects
+Returns a paginated list of the project's URL redirects, which every host of the project answers. Each maps an old path (fromPath) to the current path (toPath) with a status (301 or 308) and a source: auto (recorded when a page, post, article or doc changed slug) or manual (added by hand).
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `source` | `string` | No |
+| `status` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectRedirects.listProjectRedirects({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Trash
+
+`gc.projectTrash` — Restore a trash batch, Restore a project trash item, Get a project trash item, and more.
+
+#### `restoreProjectTrashBatch`
+
+Restore a trash batch
+Restores every project trash entry that shares a batch ID to where it was. One action that trashed several rows makes a batch: deleting a folder puts the folder, its files and its subfolders in one batch. Folders are restored before their files.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `batchId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectTrash.restoreProjectTrashBatch({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  batchId: "uuid-batchId",
+});
+```
+
+---
+
+#### `restoreProjectTrashItem`
+
+Restore a project trash item
+Restores one item from the project trash to where it was, and returns its entity type, entity ID and app ID.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `trashId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectTrash.restoreProjectTrashItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  trashId: "uuid-trashId",
+});
+```
+
+---
+
+#### `getProjectTrashItem`
+
+Get a project trash item
+Returns one item in the project trash: its entity type, entity ID, name, when it was deleted, and the stored snapshot of its data.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `trashId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectTrash.getProjectTrashItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  trashId: "uuid-trashId",
+});
+```
+
+---
+
+#### `permanentDeleteProjectTrashItem`
+
+Permanently delete a project trash item
+Permanently deletes one item from the project trash, and for a file item its stored file too. This cannot be undone.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `trashId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.projectTrash.permanentDeleteProjectTrashItem({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  trashId: "uuid-trashId",
+});
+```
+
+---
+
+#### `listProjectTrash`
+
+List the project trash
+Lists everything deleted across the project, such as pages, posts, files and forms, with each item's metadata, when it was deleted and who deleted it. This is the project trash, separate from the file trash.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `entityType` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectTrash.listProjectTrash({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `emptyProjectTrash`
+
+Empty the project trash
+Permanently deletes every item in the project trash, including items other people trashed and may mean to restore, and the stored files of file items. This cannot be undone. Returns how many items were deleted.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    deletedCount: number;
+  }>`
+
+```typescript
+const result = await gc.projectTrash.emptyProjectTrash({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+
+---
+
+### Project Vars
+
+`gc.projectVars` — Read a variable, Change a variable, Remove a variable, and more.
+
+#### `getProjectVar`
+
+Read a variable
+Returns a single variable by id. Values are public — they render into pages anyone can load.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `varId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectVars.getProjectVar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  varId: "uuid-varId",
+});
+```
+
+---
+
+#### `updateProjectVar`
+
+Change a variable
+Replaces a variable's value, and its type when given; a value that does not fit its type is refused with 400. Every published page that prints the variable is rebuilt with the new value. The name itself is not editable — renaming would break the pages printing the old name without telling anyone. Values are public: they render into pages anyone can load, so they must never hold credentials, and a request to remember a credential should be refused rather than stored here.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `varId` | `string` | Yes |
+| `data` | `{
+    value: string;
+    type?: unknown;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectVars.updateProjectVar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  varId: "uuid-varId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `deleteProjectVar`
+
+Remove a variable
+Deletes a variable. One a published page still prints cannot be deleted: the request is refused with 409 and the message names every page, article or doc that prints it, so it can be removed from them first. This is the same protection a file in use already has.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `varId` | `string` | Yes |
+
+```typescript
+const result = await gc.projectVars.deleteProjectVar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  varId: "uuid-varId",
+});
+```
+
+---
+
+#### `listProjectVars`
+
+List a project's variables
+Returns every variable defined for the project, each with its type. They are the rows of the project-wide collection `vars`, printed from content as {{ vars.name }} and resolved when a page compiles, so that a value lives in one place rather than being copied into each page that needs it. All values are public.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectVars.listProjectVars({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `createProjectVar`
+
+Define a variable
+Creates a variable every page, email and section can print as {{ vars.name }}, typed text unless given another type; a value that does not fit its type is refused with 400. Values are public — they render into pages anyone can load — so they must never hold credentials: an API key, password, token or private URL stored here is published. If you were asked to remember a credential, refuse and say this is not a secret store. A name may be defined once per project.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.projectVars.createProjectVar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Project Well-Known Files
+
+`gc.projectWellKnownFiles` — Get a project well-known file, List project well-known files, and more.
+
+#### `getProjectWellKnownFile`
+
+Get a project well-known file
+Returns one of the files the project's hosts answer at /.well-known/<name>, by id, with its name, the text served and the type it is served as.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `wellKnownFileId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectWellKnownFiles.getProjectWellKnownFile({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  wellKnownFileId: "uuid-wellKnownFileId",
+});
+```
+
+---
+
+#### `listProjectWellKnownFiles`
+
+List project well-known files
+Returns a paginated list of the files every host of the project answers at /.well-known/<name>, which is how a service such as the MCP registry, Apple, Android or Bluesky checks that a domain belongs to the project. Each carries its name, the text served and the type it is served as.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectWellKnownFiles.listProjectWellKnownFiles({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+
+---
+
+### Project Workflows
+
+`gc.projectWorkflows`
+
+#### `getWorkflowRun`
+
+Get a workflow run and its tasks
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `runId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectWorkflows.getWorkflowRun({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  runId: "uuid-runId",
+});
+```
+
+---
+
+#### `dismissWorkflowRun`
+
+Dismiss a workflow run
+Soft-hide a run from the default list view. The run itself is preserved for audit and can still be fetched by ID or listed with includeDismissed=true.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `runId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+  }>`
+
+```typescript
+const result = await gc.projectWorkflows.dismissWorkflowRun({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  runId: "uuid-runId",
+});
+```
+
+---
+
+#### `listWorkflowRuns`
+
+List workflow runs
+Returns a paginated list of workflow runs for the project. Filter by status (pending/running/succeeded/failed/cancelled) or workflow type. Dismissed runs are hidden by default.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `type` | `string` | No |
+| `createdAt` | `string` | No |
+| `startedAt` | `string` | No |
+| `completedAt` | `string` | No |
+| `includeDismissed` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projectWorkflows.listWorkflowRuns({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWorkflowRun`
+
+Start a workflow run
+Persists a new run of the given workflow type and enqueues its root tasks (tasks with no dependencies). The orchestrator will pick them up on its next tick.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.projectWorkflows.createWorkflowRun({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+
+---
+
+### Projects
+
+`gc.projects` — Apply Mind cleanup to finished work, Get a project by slug, Search project knowledge, and more.
+
+#### `cleanUpMind`
+
+Apply Mind cleanup to finished work
+Archives every finished idea, plan and draft in the project, applying its Mind cleanup setting to work that finished before the setting was on. Nothing is deleted and each row can be unarchived. Returns how many were archived. Does nothing when mindCleanup is 'off'.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    archived: number;
+    deleted: number;
+  }>`
+
+```typescript
+const result = await gc.projects.cleanUpMind({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+---
+
+#### `getProjectBySlug`
+
+Get a project by slug
+Returns one project in the organization by its slug: the same object a lookup by ID returns, with name, slug, description, settings and timestamps.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectSlug` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projects.getProjectBySlug({
+  organizationId: "uuid-organizationId",
+  projectSlug: "my-project",
+});
+```
+
+---
+
+#### `searchSources`
+
+Search project knowledge
+Semantic search across all project knowledge — files, pages, posts, KB articles, developer docs, SDK methods, emails, and private CRM data. Returns the most relevant text chunks, ranked by meaning and matching words together, with sourceType and sourceId citations.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `sourceType` | `string` | No |
+| `sourceId` | `string` | No |
+| `similarity` | `string` | No |
+| `query` | `string` | Yes |
+| `limit` | `string` | No |
+| `sourceTypes` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projects.searchSources({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+  query: "search term",
+});
+```
+
+---
+
+#### `listProjectUrls`
+
+List published content paths
+Returns the resolved relative URL of every published document across the project's apps (pages, posts, articles and more), with its name, path, type and SEO metadata, for building links, menus and navigation.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `app` | `string` | No |
+| `type` | `string` | No |
+| `id` | `string` | No |
+| `path` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projects.listProjectUrls({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  page: 1,
+});
+```
+
+---
+
+#### `getProject`
+
+Get a project
+Returns one project in the organization: its name, slug, description, settings and timestamps. A project in another organization is a 404.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projects.getProject({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+});
+```
+
+---
+
+#### `listProjects`
+
+List projects
+Lists the organization's projects, which hold its apps, brandings and domains. Each has its ID, name, slug, description and timestamps.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `slug` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.projects.listProjects({
+  organizationId: "uuid-organizationId",
+  page: 1,
+});
+```
+
+
+---
+
+### Socials
+
+`gc.socials` — Publish a social post, Draft a social post from a brief, List publish targets, and more.
+
+#### `publishSocialPost`
+
+Publish a social post
+Sends a post to every enabled destination it is for, one at a time. Each destination gets its own outcome: published with a permalink, refused because the platform rejected the content, unavailable because the platform is throttling or down, or INDETERMINATE when the request went out and no answer came back. The last one is not a failure and must not be retried blindly — no platform here offers an idempotency key, so a second attempt can publish twice. Naming publishTargetIds retries exactly those destinations and leaves the others untouched; a destination that already published is never re-sent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `postId` | `string` | Yes |
+| `data` | `{
+    publishTargetIds?: Array<string>;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.socials.publishSocialPost({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  postId: "uuid-postId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `draftSocialPost`
+
+Draft a social post from a brief
+Writes one post from a paragraph and fits a variant to every chosen destination, each inside that platform's declared limit. Creating never publishes.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.socials.draftSocialPost({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listSocialPublishTargets`
+
+List publish targets
+Returns the destinations this app can POST to — a platform, a label, and whether a credential is sealed into it. The credential itself is never returned by any route: it is write-only, so changing one means pasting it again rather than reading it back. These are not the social LINKS a site displays; those are a separate surface.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `platform` | `string` | No |
+| `enabled` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.socials.listSocialPublishTargets({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+
+---
+
+### Website
+
+`gc.website` — Ask search engines to recrawl content, Get the one seeded blog archive page, Update the website blog archive page's title, slug, SEO, excerpt, tags, images and shell, and more.
+
+#### `submitContentToSearchEngines`
+
+Ask search engines to recrawl content
+Submits a published document's URL to search engines that take instant indexing, and nudges the rest to re-read the sitemap. Publishing and editing already submit. Repeats for one URL within five minutes collapse into one. submitted: false means no public URL: a draft, or no verified domain.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<{
+    submitted: boolean;
+    reason?: string;
+  }>`
+
+```typescript
+const result = await gc.website.submitContentToSearchEngines({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteBlogPage`
+
+Get the one seeded blog archive page
+Returns the site's blog archive page in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteBlogPage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `updateWebsiteBlogPageMeta`
+
+Update the website blog archive page's title, slug, SEO, excerpt, tags, images and shell
+Updates the page fields of the website blog archive page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is the path every post sits under: a new one moves the archive and every post to it, takes the old addresses down and publishes the site again. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsiteBlogPageMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteConsentSettings`
+
+Get a site's cookie consent settings
+Returns the site's cookie consent settings: banner text, consent categories, policy links and GDPR/CCPA options.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteConsentSettings({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getWebsiteDialog`
+
+Get one dialog with its markup, copy and size
+Returns one dialog by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties` (its width and whether it shows a close button). Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `dialogId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteDialog({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  dialogId: "uuid-dialogId",
+});
+```
+
+---
+
+#### `deleteWebsiteDialog`
+
+Delete dialog
+Moves a website dialog to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `dialogId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsiteDialog({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  dialogId: "uuid-dialogId",
+});
+```
+
+---
+
+#### `listWebsiteDialogs`
+
+List popup dialogs (modals, banners, slide-ins) in a site, A to Z by name
+Returns a list of all popup dialogs configured for this website app. Dialogs are used for modals, popups, banners, and slide-ins.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `maxWidth` | `string` | No |
+| `includeClose` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteDialogs({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsiteDialog`
+
+Create a popup dialog, empty or holding its markup; nothing shows it until a link opens it
+Creates a new popup dialog for this website app. A dialog does not appear on its own: it opens from a button or link pointing at 'dialog:{dialogId}', using the id this call returns. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. maxWidth sizes it and includeClose adds a close control. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsiteDialog({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteCustomDomain`
+
+Get a site's custom domain
+Returns one custom domain: hostname, verification token and status, SSL status, the DNS records it needs, and whether it is primary.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `domainId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteCustomDomain({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  domainId: "uuid-domainId",
+});
+```
+
+---
+
+#### `listWebsiteCustomDomains`
+
+List a site's custom domains
+Lists a site's custom domains with each one's verification status and token, SSL status and primary flag. The primary domain comes first unless a sort is asked for.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `isPrimary` | `string` | No |
+| `isVerified` | `string` | No |
+| `isGenerated` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteCustomDomains({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `getWebsiteFooter`
+
+Get one website footer with its markup and copy
+Returns one website footer by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `footerId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  footerId: "uuid-footerId",
+});
+```
+
+---
+
+#### `deleteWebsiteFooter`
+
+Delete website footer
+Moves a website footer component to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `footerId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsiteFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  footerId: "uuid-footerId",
+});
+```
+
+---
+
+#### `listWebsiteFooters`
+
+List a site's footers A to Z by name, each with its markup unless lite
+Returns a list of all footer components for this website app. Footers are reusable layout sections displayed at the bottom of pages.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteFooters({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsiteFooter`
+
+Create a reusable website footer, empty or holding its markup
+Creates a new footer for this website app. A page wears the footer it names, else the site's default, else its layout's. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsiteFooter({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteHeader`
+
+Get one website header with its markup and copy
+Returns one website header by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `headerId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  headerId: "uuid-headerId",
+});
+```
+
+---
+
+#### `deleteWebsiteHeader`
+
+Delete website header
+Moves a website header component to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `headerId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsiteHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  headerId: "uuid-headerId",
+});
+```
+
+---
+
+#### `listWebsiteHeaders`
+
+List a site's headers A to Z by name, each with its markup unless lite
+Returns a list of all header components for this website app. Headers are reusable navigation/branding sections displayed at the top of pages.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteHeaders({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsiteHeader`
+
+Create a reusable website header, empty or holding its markup
+Creates a new header for this website app. A page wears the header it names, else the site's default, else its layout's. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsiteHeader({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteLanding`
+
+Get the one seeded page at the site root
+Returns the page at the site root in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteLanding({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `updateWebsiteLandingMeta`
+
+Update the website landing page's title, SEO, excerpt, tags, images and shell
+Updates the page fields of the website landing page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is its address and cannot change, though sending the slug it has is accepted. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsiteLandingMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteLayout`
+
+Get one layout with its markup and copy
+Returns one layout by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `layoutId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteLayout({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  layoutId: "uuid-layoutId",
+});
+```
+
+---
+
+#### `deleteWebsiteLayout`
+
+Delete website layout
+Moves a website page layout to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `layoutId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsiteLayout({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  layoutId: "uuid-layoutId",
+});
+```
+
+---
+
+#### `listWebsiteLayouts`
+
+List page layouts available when creating a page, A to Z by name
+Returns a list of all page layouts for this website app. Layouts are the reusable frames pages and posts share.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteLayouts({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsiteLayout`
+
+Create a layout, empty or holding its markup; pages set layoutId to wear it
+Creates a new page layout for this website app: the frame pages and posts share, applied by setting layoutId on the page or post. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty, unless `forItems` starts it as a layout a collection's items are published through. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsiteLayout({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteNotFoundPage`
+
+Get the one seeded not found page
+Returns the site's not found page in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteNotFoundPage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `updateWebsiteNotFoundPageMeta`
+
+Update the website not-found page's title, SEO, excerpt, tags, images and shell
+Updates the page fields of the website not-found page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is its address and cannot change, though sending the slug it has is accepted. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsiteNotFoundPageMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsitePage`
+
+Get one page with its markup, copy, page fields and shell
+Returns one website page by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties` (its author and publish date). Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `pageId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsitePage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  pageId: "uuid-pageId",
+});
+```
+
+---
+
+#### `deleteWebsitePage`
+
+Delete website page
+Soft-deletes a website page by moving it to the project trash. Can be restored from trash later.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `pageId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsitePage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  pageId: "uuid-pageId",
+});
+```
+
+---
+
+#### `updateWebsitePageMeta`
+
+Update a website page's title, slug, SEO, excerpt, tags, images and shell
+Updates the page fields of a website page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. A published page whose slug changes keeps a redirect from its old address. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `pageId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsitePageMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  pageId: "uuid-pageId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listWebsitePages`
+
+List a site's pages with slug, live URL and publish status, A to Z by name
+Returns a list of all pages for this website app. Each page includes its title, slug, live URL, publish status, SEO metadata, and its layout, header and footer ids.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `slug` | `string` | No |
+| `isListed` | `string` | No |
+| `layoutId` | `string` | No |
+| `headerId` | `string` | No |
+| `footerId` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsitePages({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsitePage`
+
+Create a page, empty or holding its markup; status defaults to published, live at once
+Creates a new website page. name and slug are both required: name is the page title, and the slug is the URL segment, which must be unique within the app or the call fails with a 409. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. layoutId attaches a layout, which is how a page gets a header and footer. SEO metadata and header and footer references are optional. status defaults to published, so a page created without it is live at once. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsitePage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsitePost`
+
+Get one blog post with its markup, copy, page fields and shell
+Returns one blog post by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties` (its author and publish date). Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `postId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsitePost({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  postId: "uuid-postId",
+});
+```
+
+---
+
+#### `deleteWebsitePost`
+
+Delete blog post
+Soft-deletes a blog post by moving it to the project trash. Can be restored from trash later.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `postId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsitePost({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  postId: "uuid-postId",
+});
+```
+
+---
+
+#### `updateWebsitePostMeta`
+
+Update a blog post's title, slug, SEO, excerpt, tags, images and shell
+Updates the page fields of a blog post, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside, its byline and its publish date. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. A published post whose slug changes keeps a redirect from its old address. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `postId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsitePostMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  postId: "uuid-postId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listWebsitePosts`
+
+List blog posts in a site, newest first, with author, tags and status
+Returns a paginated list of all blog posts for this website app. Each post includes title, slug, excerpt, publish status, author, tags, and featured image.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `status` | `string` | No |
+| `slug` | `string` | No |
+| `isListed` | `string` | No |
+| `authorId` | `string` | No |
+| `authorName` | `string` | No |
+| `publishDate` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsitePosts({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsitePost`
+
+Create a blog post, empty or holding its markup; status defaults to draft
+Creates a new blog post. name and slug are both required: name is the title, and the slug is the URL segment, which must be unique within the app or the call fails with a 409. status defaults to draft. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. featuredImageUrl takes a file reference (file:{uuid}) rather than a resolved URL, which keeps the image tracked as in-use so it cannot be deleted out from under the post, and publishDate is what the blog orders by. layoutId, headerId and footerId bind the shell the post renders inside, and omitting them inherits the app default. Excerpt, tags, author name, featured image, publish date and SEO metadata are all optional here. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsitePost({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteSidebar`
+
+Get one sidebar with its markup and copy
+Returns one sidebar by ID in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the forms and dialogs its markup names and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `sidebarId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteSidebar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  sidebarId: "uuid-sidebarId",
+});
+```
+
+---
+
+#### `deleteWebsiteSidebar`
+
+Delete website sidebar
+Moves a website sidebar component to the project trash. It stops being served at once and can be restored from the trash afterwards, so this is recoverable rather than permanent.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `sidebarId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    success: boolean;
+    message?: string;
+  }>`
+
+```typescript
+const result = await gc.website.deleteWebsiteSidebar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  sidebarId: "uuid-sidebarId",
+});
+```
+
+---
+
+#### `listWebsiteSidebars`
+
+List a site's sidebars A to Z by name, each with its markup unless lite
+Returns a list of all sidebar components for this website app. Sidebars are reusable layout sections displayed alongside page content.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `name` | `string` | No |
+| `createdAt` | `string` | No |
+| `updatedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteSidebars({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `createWebsiteSidebar`
+
+Create a reusable sidebar, empty or holding its markup
+Creates a new sidebar for this website app. A sidebar is a shared component, created once and referenced rather than rebuilt per page. `html` and `locales` create it holding its document, written as a save writes them. The markup is Liquid in which each section is an element naming its library type in `data-gc-section`, with its settings and rows written into the markup and each word written as `{{ 'key' | t }}`; `locales` is the text behind those keys. Without them it starts empty. A document created naming a key with no words in a language the project serves is refused, and so is one that would go live printing an undefined variable, a field its data does not have or a private file, before anything is created; each refusal is a 400 naming what it found.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+
+```typescript
+const result = await gc.website.createWebsiteSidebar({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `getWebsiteSignInPage`
+
+Get the one seeded sign-in page
+Returns the site's sign-in page in the envelope every canvas document answers: `html` (its markup, a data-gc-id on every element and each word written as `{{ 'key' | t }}`) and `locales` (every word in every language), its ids, name, draft and timestamps, its page fields (its own layout, header and footer ids, slug, title, status, publish dates, SEO, listing, excerpt, tags, featured image, background and viewer sign-in), and what only its type has in `properties`. Beside it, by reference (contentType, id and name): the layout, header, footer and sidebar it is published inside, the forms and dialogs its markup names, and the collections it reads (fields and count). `style` is the site's theme.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteSignInPage({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `updateWebsiteSignInPageMeta`
+
+Update the website sign-in page's title, SEO, excerpt, tags, images and shell
+Updates the page fields of the website sign-in page, which every page type takes under the same names: title, slug, SEO title, description, image and noindex, excerpt, tags, featured image, background colour, and the layout, header and footer it renders inside. Only the fields you send are changed. Title, excerpt and the SEO title and description each take one string or a locale-keyed map. featuredImageUrl and seo.image take a file reference (file:{uuid}), which keeps the file recorded as in use. Its slug is its address and cannot change, though sending the slug it has is accepted. Cannot change its content, status or who can read it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `object` | Yes |
+| `draftId` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.updateWebsiteSignInPageMeta({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+---
+
+#### `listWebsiteTags`
+
+List a site's tags
+Lists every tag in use across the site's pages and posts.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `tag` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteTags({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `getWebsiteTrackingSettings`
+
+Get a site's tracking settings
+Returns the site's tracking settings: its tag manager container ID, the only one there is.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteTrackingSettings({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getWebsiteUrls`
+
+Get existing page slugs and each page's layout, to avoid duplicate slugs
+Returns existing page slugs (to avoid duplicate URLs) and per-page entries with the layout each page uses (the builder's peer-usage signal for layout selection).
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteUrls({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getWebsiteViewerApple`
+
+Get a site's Apple sign-in state
+Returns whether this site's readers can sign in with Apple, read from Identity Platform, so a provider removed elsewhere shows as absent. Also says whether the platform has an Apple configuration to offer at all.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<{
+    offered: boolean;
+    available: boolean;
+  }>`
+
+```typescript
+const result = await gc.website.getWebsiteViewerApple({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getWebsiteViewerAuth`
+
+Get a site's viewer sign-in settings
+Returns whether viewer sign-in is on for this site and the identity tenant that holds its viewers. The tenant ID is not a secret.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteViewerAuth({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `getWebsiteViewerSso`
+
+Get a site's viewer SSO providers
+Returns the SAML and OIDC providers on this site's viewer tenant, read from Identity Platform, so a stored provider that no longer resolves shows as absent. No client secret is returned; Identity Platform holds it.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.getWebsiteViewerSso({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+});
+```
+
+---
+
+#### `removeWebsiteViewer`
+
+Remove a website viewer
+Deletes the viewer's account in the site's identity tenant. The person record stays, with any contact, subscriber or lead history. A session already open keeps reading until its token expires, within the hour. Re-inviting the address creates a new account.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `uid` | `string` | Yes |
+
+**Returns:** `Promise<{
+    uid: string;
+  }>`
+
+```typescript
+const result = await gc.website.removeWebsiteViewer({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  uid: "value",
+});
+```
+
+---
+
+#### `listWebsiteViewers`
+
+List website viewers
+Lists the site's viewers: the people who can read its sign-in-only pages and posts, each linked to their CRM person. An invitation not yet followed has hasSignedIn false. lastActivityAt spans the whole project. A site with viewer sign-in off returns an empty list.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `page` | `string` | No |
+| `pageSize` | `string` | No |
+| `lite` | `string` | No |
+| `sort` | `string` | No |
+| `search` | `string` | No |
+| `signedInAt` | `string` | No |
+| `invitedAt` | `string` | No |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.listWebsiteViewers({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  page: 1,
+});
+```
+
+---
+
+#### `inviteWebsiteViewer`
+
+Invite a website viewer
+Creates a viewer account and emails a sign-in link that works once, for about an hour. A viewer can read every sign-in-only page on this site and nothing else. The address becomes a CRM person at once. Refused when viewer sign-in is off or the address has asked to be forgotten.
+
+| Parameter | Type | Required |
+|-----------|------|----------|
+| `organizationId` | `string` | Yes |
+| `projectId` | `string` | Yes |
+| `appId` | `string` | Yes |
+| `data` | `{
+    email: string;
+  }` | Yes |
+
+**Returns:** `Promise<object>`
+
+```typescript
+const result = await gc.website.inviteWebsiteViewer({
+  organizationId: "uuid-organizationId",
+  projectId: "uuid-projectId",
+  appId: "uuid-appId",
+  data: { /* ... */ },
+});
+```
+
+<!-- API_REFERENCE_END -->
+
+## Requirements
+
+- Node.js 18+
+- TypeScript 4.9+ (optional but recommended)
+
+## License
+
+MIT
