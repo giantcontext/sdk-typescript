@@ -1,0 +1,36 @@
+{
+	"name": "@giantcontext/sdk-typescript",
+	"version": "1.291.0",
+	"type": "module",
+	"description": "GiantContext TypeScript SDK",
+	"license": "MIT",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"import": "./dist/index.js",
+			"types": "./dist/index.d.ts"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"format": "prettier --write --cache src/",
+		"build": "tsup src/index.ts --format esm --dts --clean",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.2",
+		"vitest": "^5.1.2",
+		"dotenv": "^17.4.0",
+		"tsup": "^8.0.0",
+		"tsx": "^4.7.0",
+		"typescript": "^5.7.2"
+	}
+}
